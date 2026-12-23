@@ -212,6 +212,7 @@ def test_real_snapshot_dispatch_to_overlay_and_speech(monkeypatch, muted, busy, 
     e.tracker = types.SimpleNamespace(feed=lambda s: None)
     to_setups = []
     e.setups = types.SimpleNamespace(feed=to_setups.append)
+    e.presence = types.SimpleNamespace(deliver=lambda engine, snap: None)
     e.show_metrics = lambda s: None
     e.is_busy = lambda: busy
     e.show_overlay = lambda *args: events.append(("overlay", *args))
