@@ -1,5 +1,43 @@
-J.A.R.V.I.S 6.0 - SCREEN VISION, COACHING AND PHONE REMOTE
-==========================================================
+J.A.R.V.I.S 7.0 - AN INSTALLED APP THAT UPDATES ITSELF
+======================================================
+
+INSTALL
+-------
+1. Close any older JARVIS (Exit in its tray icon).
+2. Run JARVIS-Setup-7.0.exe from
+   https://github.com/Grigtig/jarvis-downloads/releases/latest
+   If Windows says "Windows protected your PC", press More info, then Run anyway.
+   It says that about any new program without a paid signing certificate.
+3. Open JARVIS from the Start menu or the desktop.
+Python is not needed. Settings and memories from older versions are used as they
+are, from %APPDATA%\JARVIS. The old folders can be deleted.
+Ollama and its models are separate. If they already work, leave them.
+
+UPDATE
+------
+JARVIS looks for a newer version when he starts, and when you press "Check for
+updates" in Settings, Updates. He shows what's new and waits for you to press
+"Update and reopen". He never updates while a game runs.
+- The download must match the checksum on the downloads page, or it is deleted.
+- If the new version won't open its window, JARVIS reinstalls the version you
+  had and tells you why.
+- Offline mode switches off the check at start.
+What happened is written to %LOCALAPPDATA%\JARVIS\updates\update.log.
+
+UNINSTALL: Windows Settings, Apps, JARVIS. Settings and memories stay in
+%APPDATA%\JARVIS; delete that folder too if you don't want them.
+
+ALSO NEW IN 7.0
+- The FPS permission is a button: Settings, Gaming, Allow FPS.
+- Opening JARVIS twice shows the one that is already running.
+
+BUILD IT YOURSELF
+-----------------
+GitHub builds and tests every change on a Windows machine
+(.github/workflows/windows.yml). To do it on your own PC: run "Install
+Jarvis.bat", then "Build Jarvis EXE.bat". That makes dist\JARVIS\Jarvis.exe,
+and the installer too if Inno Setup 6 is installed. The version number is in
+version.txt.
 
 WHAT CHANGED IN 6.0
 -------------------
@@ -21,9 +59,6 @@ WHAT CHANGED IN 6.0
   memories. A damaged settings file now recovers from a copy.
 - Fixed: plugins were started again every time a setting was read.
 
-UPDATE FROM 5.0: extract to a new folder and run "Start Jarvis.bat". There is
-nothing new to install. Coming from 4.x, run "Install Jarvis.bat" once.
-
 SET UP SCREEN VISION
 1. Open Settings, Gaming and press Download (qwen3-vl:4b-instruct, 3.3 GB).
 2. Start a game and press F8.
@@ -37,8 +72,8 @@ his advice as a second opinion. Some online games do not allow coaching help
 during ranked matches, so check your game's rules.
 
 SET UP FPS
-If the FPS panel asks for permission, run "Allow FPS.bat" once and restart your
-PC. It adds your account to the Windows group "Performance Log Users". How to
+If the FPS panel asks for permission, press Allow FPS in Settings, Gaming and
+restart your PC. It adds your account to the Windows group "Performance Log Users". How to
 undo it is written in tools\allow_fps.ps1.
 
 SET UP THE PHONE
@@ -152,16 +187,10 @@ Windows startup, system-tray controls, routines, weather/news briefing, Steam
 features, dashboard telemetry, game detection and in-game overlay. New 4.0
 capabilities live in jarvis4_core.py so optional integrations stay isolated.
 
-INSTALL
--------
-1. Extract this folder to a permanent location, e.g. C:\JARVIS.
-2. Run "Install Jarvis.bat".
-3. Run "Start Jarvis.bat" to launch from Python.
-4. Run "Build Jarvis EXE.bat" to build a Windows Jarvis.exe.
-5. Double-click Jarvis.exe. Your settings are kept in %APPDATA%\JARVIS.
-
-Python 3.12 is recommended (3.11 and 3.13 are accepted). The Windows EXE must be built on Windows.
-This development environment cannot compile a native Windows EXE.
+RUN WITH PYTHON
+---------------
+For changing the code. Run "Install Jarvis.bat", then "Start Jarvis.bat".
+Python 3.12 is recommended (3.11 and 3.13 are accepted).
 
 NEW COMMANDS
 ------------
@@ -260,6 +289,3 @@ JARVIS data is stored in:
 
 
 BUILD FIX (ICON)
-The EXE builder now checks for Jarvis.ico using the package folder path. If the icon is missing, it continues and builds with the default Windows icon instead of failing. Keep Jarvis.ico beside Build Jarvis EXE.bat for the custom icon.
-
-BUILD FIX NOTE: The EXE builder now passes the icon only once. If Jarvis.ico is absent, it builds using the default Windows icon. Extract the entire ZIP to a normal writable folder before running Build Jarvis EXE.bat.

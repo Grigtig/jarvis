@@ -299,6 +299,7 @@ def run_setup(path):
     args = [str(path), "/SP-", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCANCEL",
             f"/LOG={UPDATES / 'setup.log'}"]
     try:
+        UPDATES.mkdir(parents=True, exist_ok=True)  # the installer stops if it can't write its log
         return subprocess.run(args, timeout=900).returncode
     except (OSError, subprocess.TimeoutExpired) as e:
         log(f"installer: {e}")

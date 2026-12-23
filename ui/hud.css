@@ -139,7 +139,8 @@ input::placeholder { color: var(--dim); }
 /* settings */
 #settings { position: fixed; right: 20px; top: 60px; bottom: 20px; width: 470px; z-index: 4; padding: 18px 20px; overflow-y: auto; background: color-mix(in oklab, var(--accent) 8%, #080f1a); }
 #settings .close { position: absolute; top: 14px; right: 10px; padding: 8px 12px; }
-#settings .tabs { margin-bottom: 16px; padding-right: 60px; }
+#settings .tabs { margin-bottom: 16px; padding-right: 56px; gap: 2px 10px; }
+#settings .tabs button { font-size: 14px; }
 #settings label { display: block; margin: 16px 0 6px; font-weight: 500; }
 #settings label span { color: var(--dim); }
 #settings .note { margin: 8px 0; }
