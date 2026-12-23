@@ -233,7 +233,7 @@ def test_every_old_control_is_in_the_new_window():
     assert len(commands) == 14
     assert set(commands) <= {c for items in jarvis_hud.COMMANDS.values() for _, c in items}
     assert set(re.findall(r'data-switch="(\w+)"', HTML)) == {"wake", "mute", "voice_chat", "overlay", "startup", "offline",
-                                                              "coach", "session_spoken", "remote"}
+                                                              "coach", "session_spoken", "remote", "pilot"}
     assert set(re.findall(r'data-tab="([^"]+)"', HTML)) >= {"AI model", "Voice", "Controls"}
 
 

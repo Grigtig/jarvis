@@ -133,6 +133,10 @@ class Hud(Engine):
             self.feed.put("level", value=level)
 
     # ---------------------------------------------------------------- what the engine shows
+    def show_pilot(self):
+        super().show_pilot()
+        self.feed.put("pilot", **self.pilot.public())
+
     def show_line(self, who, text):
         first = text.startswith(("You:", "JARVIS:"))
         self.feed.put("line", who=who, text=text.split(":", 1)[1].strip() if first else text, first=first)
@@ -173,7 +177,7 @@ class Hud(Engine):
         self.feed.put("alert")
 
     def show_overlay(self, state, text):
-        self.overlay.show(state, text)
+        self.overlay.show(state, ("Pilot mode on — " if self.pilot.on else "") + text)
 
     def fade_overlay(self):
         self.overlay.fade()
@@ -189,6 +193,7 @@ class Hud(Engine):
         self.window.hide()
 
     def on_closing(self):
+        self.pilot.stop()
         """The X button. Returning False keeps the window alive. Runs on the window's thread."""
         if self.closing or not self.running:
             return True
@@ -216,7 +221,8 @@ class Hud(Engine):
         return {"version": VERSION, "accent": self.accent, "accents": ACCENTS, "commands": COMMANDS,
                 "hotkey": self.hotkey, "activity": self.activity, "metrics": self.public_metrics(),
                 "wake": {"on": self.wake_enabled, "state": self.wake_state},
-                "switches": {"mute": self.muted, "voice_chat": self.voice_chat_enabled, "overlay": self.overlay_enabled,
+                "pilot": self.pilot.public(),
+                "switches": {"pilot": self.pilot.on, "mute": self.muted, "voice_chat": self.voice_chat_enabled, "overlay": self.overlay_enabled,
                              "startup": jarvis_v3.startup_enabled(jarvis), "offline": j4.is_offline_mode(),
                              "coach": COACH.on, "session_spoken": self.session_spoken, "remote": REMOTE.server is not None},
                 "look_hotkey": self.look_hotkey, "coach_state": COACH.state, "update": self.updates.public(), "remote": self.remote_state(),
@@ -228,6 +234,8 @@ class Hud(Engine):
 
     def switch(self, name, on):
         """Returns the switch's real position afterwards."""
+        if name == "pilot":
+            return self.set_pilot(on)
         if name == "offline":
             print(f"({j4.set_offline_mode(on)})")
             return j4.is_offline_mode()

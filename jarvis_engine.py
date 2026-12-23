@@ -15,6 +15,7 @@ import jarvis_sessions
 import jarvis_update
 import jarvis_v3
 import jarvis_vision
+import jarvis_pilot
 from jarvis_coach import COACH
 from jarvis_remote import REMOTE
 
@@ -62,6 +63,7 @@ class Pipe:
 class Engine:
     def __init__(self):
         self.q, self.busy, self.block = queue.Queue(), False, "jarvis"
+        self.pilot = jarvis_pilot.Pilot(changed=lambda: self.q.put(("call", self.show_pilot)))
         self.listening, self.hk, self.hotkey = False, None, jarvis.HOTKEY
         self.thinking = False               # the AI is working, as opposed to a built-in command
         self.muted = False
@@ -199,9 +201,27 @@ class Engine:
             raise box["error"]
         return box.get("value")
 
+    def show_pilot(self):
+        state = self.pilot.public()
+        if state["on"]:
+            self.show_overlay("msg", "Moving — move your mouse or press Escape to stop." if state["moving"] else "Apps only. Move your mouse or press Escape to stop.")
+        else:
+            self.show_overlay("msg", "Pilot mode off.")
+            self.fade_overlay()
+
+    def set_pilot(self, on):
+        result = self.pilot.set(bool(on))
+        if on and not result:
+            print("(" + (self.pilot.last_error or "Pilot mode needs Windows and access to your mouse.") + ")")
+        return result
+
     def ask(self, text, run=None):
         """Something typed. Returns False when JARVIS is busy, so the sender can keep it."""
         text = text.strip()
+        if run is None and text.lower().strip(" .!?") in ("stop", "pilot mode off", "pilot off", "stop pilot") and getattr(self, "pilot", None) and self.pilot.on:
+            self.pilot.stop()
+            jarvis.STOP_SPEAKING.set()
+            return True
         if not text or self.busy:
             return False
         self.run(lambda: self.command(text, run=run))
@@ -217,7 +237,14 @@ class Engine:
 
     def command(self, text, overlay=False, run=None):
         print(f"You: {text}")
-        res = (run or jarvis.handle)(text)
+        # Only direct desktop text/microphone input enters the pilot router.
+        # Remote, plugins, routines, coaching and AI replies keep the existing router.
+        token = jarvis_pilot.LOCAL_INPUT.set(run is None)
+        try:
+            answer = self.pilot.handle(text) if run is None else None
+            res = (answer, answer) if answer is not None else (run or jarvis.handle)(text)
+        finally:
+            jarvis_pilot.LOCAL_INPUT.reset(token)
         if res is None:
             jarvis.say("Goodbye.")
             self.q.put(("quit",))
@@ -308,6 +335,8 @@ class Engine:
             self.toggle_mic()
 
     def mic(self, max_wait=15):
+        if self.pilot.on and self.pilot.moving:
+            self.pilot.stop()  # the wake word/hotkey never waits behind a moving mouse
         if self.busy:
             self.listen_pending = True  # dispatch() starts it as soon as JARVIS is free
             return
@@ -594,6 +623,7 @@ class Engine:
             print(f"(system tray unavailable: {e})")
 
     def exit_app(self):
+        self.pilot.close()
         jarvis.STOP_SPEAKING.set()
         jarvis.CANCEL.set()
         self.tracker.on_end = lambda session: None
@@ -639,6 +669,8 @@ class Engine:
             self.busy = self.thinking = False
             self.show_busy()
             self.fade_overlay()
+            if getattr(self, "pilot", None) and self.pilot.on:
+                self.show_pilot()
             waiting, self.waiting_answer = self.waiting_answer, None
             if waiting and self.answer(*waiting):
                 pass

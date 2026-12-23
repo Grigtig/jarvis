@@ -47,6 +47,7 @@
       <canvas id="orb"></canvas>
     </div>
     <p id="activity" role="status">Starting</p>
+    <p id="pilot-status" class="note" role="status" hidden></p>
     <p id="hint"></p>
     <div class="controls">
       <button class="chip" data-switch="wake" aria-pressed="false"><i></i><span>Hey Jarvis</span></button>
@@ -138,6 +139,8 @@
   </section>
 
   <section data-tab="Controls">
+    <button type="button" class="switch" data-switch="pilot" role="switch"><span>Pilot mode — mouse control</span><i></i></button>
+    <p class="note">Say “pilot mode on”, then “click Play” or “scroll down”. Apps only, never games. Move your mouse, say “stop” or press Escape to stop. Turns off after two minutes without use. Picture targets always ask first. Private screens are yours to handle.</p>
     <label>Hotkey <b id="hotkey-now"></b></label>
     <div class="row"><button type="button" id="hotkey-change">Change hotkey</button></div>
     <p class="note" id="hotkey-help">F2 also works while this window is focused.</p>

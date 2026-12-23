@@ -412,7 +412,13 @@ function buildMenus() {
 }
 
 // ---------------------------------------------------------------- what JARVIS sends
+function showPilot(p) {
+  showSwitch("pilot", p.on);
+  $("pilot-status").hidden = !p.on;
+  $("pilot-status").textContent = p.moving ? "Pilot moving — move your mouse or press Escape to stop" : "Pilot mode on — apps only";
+}
 const HANDLERS = {
+  pilot(p) { state.pilot = p; showPilot(p); },
   line: addLine,
   question: showQuestion,
   card({ key, text }) { cards[key] = text; if (key === feed) showFeed(); },
@@ -457,6 +463,7 @@ async function start() {
     showSwitch(name, await api.switch(name, on));
   };
   showWake();
+  showPilot(state.pilot);
   showMetrics(state.metrics);
   if (state.metrics.gpu_mem_total) $("ai-gpu").textContent = `(${Math.round(state.metrics.gpu_mem_total / 1024)} GB graphics card, shared with your game)`;
   $("ask").onsubmit = async (e) => { e.preventDefault(); const box = $("text"), text = box.value; if (await send(text)) box.value = ""; };
