@@ -154,3 +154,24 @@ def test_a_real_window_closes_politely():
     time.sleep(3)
     assert jarvis.handle("close notepad")[0].startswith("Close Notepad?") and jarvis.running(target)
     assert jarvis.handle("yes")[0] == "Notepad is closed." and not jarvis.running(target)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
+def test_helper_windows_are_left_alone(tmp_path):
+    """Modrinth hung when its helper windows were asked to close as well."""
+    log = tmp_path / "closed.txt"
+    code = ("import sys, tkinter as tk\nlog = open(sys.argv[1], 'a', buffering=1)\nroot = tk.Tk()\nhelper = tk.Toplevel(root)\n"
+            "helper.attributes('-toolwindow', True)\nhelper.protocol('WM_DELETE_WINDOW', lambda: log.write('helper '))\n"
+            "root.protocol('WM_DELETE_WINDOW', lambda: (log.write('main '), root.after(1000, root.destroy)))\n"
+            "root.after(500, lambda: log.write('ready '))\nroot.mainloop()")
+    p = subprocess.Popen([sys.executable, "-c", code, str(log)])
+    try:
+        for _ in range(60):
+            if log.exists() and "ready" in log.read_text():
+                break
+            time.sleep(0.5)
+        jarvis._press_x([psutil.Process(p.pid)])
+        p.wait(15)
+        assert log.read_text().split() == ["ready", "main"]
+    finally:
+        p.kill()

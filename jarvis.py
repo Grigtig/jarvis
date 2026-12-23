@@ -718,7 +718,9 @@ def _proc_name(key):
 
 
 def _press_x(programs):
-    """Ask each open window of these programs to close, exactly like its X button. Windows only."""
+    """Ask each open window of these programs to close, exactly like its X button. Windows only.
+
+    Only windows someone could switch to with Alt+Tab: Modrinth hangs when its hidden helper windows get this too."""
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -727,13 +729,15 @@ def _press_x(programs):
     user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
     user32.IsWindowVisible.argtypes = [wintypes.HWND]
     user32.GetWindow.argtypes, user32.GetWindow.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
     user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     pids = {p.pid for p in programs}
 
     def visit(window, _):
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
-        if pid.value in pids and user32.IsWindowVisible(window) and not user32.GetWindow(window, 4):  # 4: its owner
+        helper = user32.GetWindowLongW(window, -20) & (0x80 | 0x08000000)  # a tool window, or one that can't be activated
+        if pid.value in pids and user32.IsWindowVisible(window) and not helper and not user32.GetWindow(window, 4):  # 4: its owner
             user32.PostMessageW(window, 0x0010, 0, 0)  # WM_CLOSE
         return True
 
