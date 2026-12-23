@@ -36,7 +36,7 @@ class App(Engine):
         self.build_sidebar()
         self.build_center()
         self.build_chat()
-        self.overlay = Overlay(root, CYAN)
+        self.overlay = Overlay(root, CYAN, jarvis.read_settings().get("popup_place"))
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.bind("<F2>", lambda e: self.toggle_mic())
         self.poll()

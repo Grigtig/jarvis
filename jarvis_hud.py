@@ -86,7 +86,8 @@ class Hud(Engine):
         self.asked = None  # the question the Yes and No buttons are showing
         self.minimized = False
         self.closing = False  # True once JARVIS is really exiting, not just hiding
-        self.overlay = OverlayThread(ACCENTS[self.accent])
+        self.overlay = OverlayThread(ACCENTS[self.accent], settings.get("popup_place"),
+                                     lambda place: jarvis.save_setting("popup_place", place))
         self.setups.request_edit = lambda: self.feed.put("setup_edit") or True
 
     window_kind = "main"
@@ -300,6 +301,8 @@ class Api:
     def answer(self, ident, yes): return self._hud.call(self._hud.answer, int(ident), bool(yes))
     def switch(self, name, on): return self._hud.call(self._hud.switch, name, bool(on))
     def accent(self, name): self._hud.call(self._hud.set_accent, name)
+    def move_popup(self): self._hud.call(self._hud.overlay.move)
+    def reset_popup(self): self._hud.call(self._hud.overlay.reset)
     def refresh(self, key): self._hud.call(self._hud.refresh, key)
     def change_hotkey(self, look): self._hud.call(self._hud.change_hotkey, bool(look))
     def look(self): return self._hud.call(self._hud.look)

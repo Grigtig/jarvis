@@ -2,7 +2,7 @@
 it removes JARVIS at the end, so don't run it on a PC where you use JARVIS.
 
 python installer/test_windows.py <folder with JARVIS-Setup-*.exe> <folder for pictures>
-The folder has the published 7.2, the new installer and two made from its files: <new>.2 (Jarvis.exe is damaged)
+The folder has the published 8.0, the new installer and two made from its files: <new>.2 (Jarvis.exe is damaged)
 and <new>.3 (the main window can't open).
 """
 import functools
@@ -26,7 +26,7 @@ import manifest
 from playwright.sync_api import sync_playwright
 
 SETUPS, PICTURES = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-FIRST, NEW = "7.2", ju.installed_version()
+FIRST, NEW = "8.0", ju.installed_version()
 APP = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "JARVIS"
 DATA = Path(os.environ["APPDATA"]) / "JARVIS"
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
