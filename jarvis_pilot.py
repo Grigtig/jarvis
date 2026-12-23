@@ -330,6 +330,31 @@ for($i=0; $i -lt [Math]::Min($all.Count,4000); $i++) {
 '''
 
 
+def foreground_is_game(name, path, command_line=()):
+    """Check THIS window, not just the monitor's largest running game."""
+    import ntpath
+    import jarvis
+    import jarvis_apps
+    import jarvis_games
+    import jarvis_v3
+    if jarvis_apps.app_of(name, path):
+        return False  # the actual Steam/Epic/Xbox launchers remain usable
+    if name.lower() in jarvis_v3.KNOWN_GAME_PROCESSES:
+        return True
+    if name.lower() == "javaw.exe" and "minecraft" in " ".join(command_line).lower():
+        return True
+    if jarvis_games.game_of(name, path):
+        return True
+    normalized = ntpath.normcase(ntpath.normpath(path))
+    for entry in jarvis_v3.installed_steam_games(jarvis):
+        root = ntpath.normcase(ntpath.join(entry["root"], "steamapps", "common"))
+        if normalized.startswith(root + "\\"):
+            return True
+    snap = jarvis_v3.latest()
+    detected = jarvis_v3.detect_game(jarvis)
+    return name.lower() == str(snap.get("game_exe") or "").lower() or bool(detected and name.lower() == detected["exe"].lower())
+
+
 class WindowsDesktop:
     def __init__(self):
         from ctypes import wintypes as w
@@ -347,7 +372,10 @@ class WindowsDesktop:
             ("CallNextHookEx",ctypes.c_ssize_t,[P,ctypes.c_int,w.WPARAM,w.LPARAM]),
             ("SetWindowsHookExW",P,[ctypes.c_int,P,P,w.DWORD]),
             ("UnhookWindowsHookEx",w.BOOL,[P]),
-            ("PostThreadMessageW",w.BOOL,[w.DWORD,w.UINT,w.WPARAM,w.LPARAM])):
+            ("PostThreadMessageW",w.BOOL,[w.DWORD,w.UINT,w.WPARAM,w.LPARAM]),
+            ("OpenInputDesktop",P,[w.DWORD,w.BOOL,w.DWORD]),
+            ("GetUserObjectInformationW",w.BOOL,[P,ctypes.c_int,P,w.DWORD,ctypes.POINTER(w.DWORD)]),
+            ("CloseDesktop",w.BOOL,[P])):
             f=getattr(self.u,name); f.restype=result; f.argtypes=args
         self.k.GetModuleHandleW.restype=P
         self.k.GetCurrentThreadId.restype=w.DWORD
@@ -367,6 +395,15 @@ class WindowsDesktop:
         old = self._dpi()
         try:
             u, w = self.u, self.w
+            desktop=u.OpenInputDesktop(0,False,1)
+            if not desktop:
+                raise Refuse("Please handle Windows permission screens yourself.")
+            try:
+                label=ctypes.create_unicode_buffer(128); needed=w.DWORD()
+                if not u.GetUserObjectInformationW(desktop,2,label,ctypes.sizeof(label),ctypes.byref(needed)) or label.value.lower() != "default":
+                    raise Refuse("Please handle Windows permission screens yourself.")
+            finally:
+                u.CloseDesktop(desktop)
             hwnd=u.GetForegroundWindow()
             if not hwnd:
                 raise Refuse("I can't control this screen. Please do that yourself.")
@@ -416,11 +453,8 @@ class WindowsDesktop:
             name, path=p.name(),p.exe()
         except psutil.Error:
             raise Refuse("I can't check that window. Please do that yourself.")
-        # Catalog matching catches every installed game, not only the monitor's one selected game.
-        game=jarvis_games.game_of(name,path)
-        snap=jarvis_v3.latest()
-        detected=jarvis_v3.detect_game(jarvis)
-        if game or name.lower()==str(snap.get("game_exe") or "").lower() or (detected and name.lower()==detected["exe"].lower()):
+        command_line=p.cmdline() if name.lower()=="javaw.exe" else ()
+        if foreground_is_game(name,path,command_line):
             raise Refuse("Pilot mode pauses while a game is in front.")
         if name.lower() in ("consent.exe","credentialuibroker.exe","logonui.exe") or PRIVATE.search(window.title):
             raise Refuse("Please handle private or security screens yourself.")
@@ -609,7 +643,7 @@ while($true) {
         threading.Thread(target=read,daemon=True,name="PilotSpokenStop").start()
         if not ready.wait(6) or not ok:
             process.kill(); process.wait()
-            raise Refuse("Pilot mode needs Windows English speech recognition and a default microphone.")
+            raise Refuse("Pilot mode needs Windows English voice recognition and a working default microphone.")
 
     def pause(self):
         if self.speech and self.speech.poll() is None:

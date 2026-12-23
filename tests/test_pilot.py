@@ -312,3 +312,35 @@ def test_private_picture_is_never_a_target():
     raw=json.dumps(dict(private_screen=True,found=True,unique=True,confidence=1,text='Pay',box=[0,0,100,100]))
     with pytest.raises(p.Refuse,match='private'):
         p.picture_target(raw,p.Window(1,2,'App',(0,0,100,100)),(100,100))
+
+
+@pytest.fixture
+def game_sources(monkeypatch):
+    import jarvis_apps, jarvis_games, jarvis_v3
+    monkeypatch.setattr(jarvis_apps,'app_of',lambda *args: None)
+    monkeypatch.setattr(jarvis_games,'game_of',lambda *args: None)
+    monkeypatch.setattr(jarvis_v3,'installed_steam_games',lambda *args: [])
+    monkeypatch.setattr(jarvis_v3,'latest',lambda: {'game_exe':'another-game.exe'})
+    monkeypatch.setattr(jarvis_v3,'detect_game',lambda *args: {'exe':'another-game.exe'})
+
+
+def test_a_second_known_game_is_still_blocked(game_sources):
+    assert p.foreground_is_game('cs2.exe',r'C:\games\cs2.exe')
+
+
+def test_a_second_steam_game_is_still_blocked(game_sources,monkeypatch):
+    import jarvis_v3
+    monkeypatch.setattr(jarvis_v3,'installed_steam_games',lambda *args:[{'root':r'D:\SteamLibrary'}])
+    assert p.foreground_is_game('newgame.exe',r'D:\SteamLibrary\steamapps\common\new\newgame.exe')
+    assert not p.foreground_is_game('app.exe',r'D:\SteamLibrary\steamapps\commonplace\app.exe')
+
+
+def test_minecraft_window_is_blocked_even_if_another_game_is_larger(game_sources):
+    assert p.foreground_is_game('javaw.exe',r'C:\Java\javaw.exe',['--gameDir','C:/Minecraft/instance'])
+    assert not p.foreground_is_game('javaw.exe',r'C:\Java\javaw.exe',['-jar','a-tool.jar'])
+
+
+def test_the_launcher_itself_is_allowed(game_sources,monkeypatch):
+    import jarvis_apps
+    monkeypatch.setattr(jarvis_apps,'app_of',lambda *args:{'label':'Steam'})
+    assert not p.foreground_is_game('steam.exe',r'C:\Steam\steam.exe')
