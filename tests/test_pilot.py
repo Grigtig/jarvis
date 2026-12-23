@@ -376,3 +376,19 @@ def test_steam_tools_are_not_games_even_if_the_monitor_says_so(game_sources,monk
     monkeypatch.setattr(jarvis_v3,'latest',lambda:{'game_exe':program})
     monkeypatch.setattr(jarvis_v3,'detect_game',lambda *args:{'exe':program})
     assert not p.foreground_is_game(program,rf'D:\SteamLibrary\steamapps\common\{folder}\bin\{program}')
+
+
+def test_interrupt_is_set_before_release(pilot):
+    pilot,d=pilot;pilot.set(True)
+    events=[]
+    d.interrupt=lambda:events.append('interrupt')
+    d.release=lambda:events.append('release')
+    pilot.stop()
+    assert events[:2]==['interrupt','release']
+
+
+def test_interrupted_native_adapter_never_injects_a_new_action():
+    d=p.WindowsDesktop.__new__(p.WindowsDesktop)
+    d.interrupted=threading.Event();d.interrupted.set()
+    with pytest.raises(p.Refuse,match='Stopped'):
+        d._send(2)

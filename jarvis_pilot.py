@@ -165,6 +165,8 @@ class Pilot:
         self.on, self.moving = False, False
         self.pending = None
         if self.desktop:
+            if hasattr(self.desktop, "interrupt"):
+                self.desktop.interrupt()
             self.desktop.release()
             if hasattr(self.desktop, "pause"):
                 self.desktop.pause()
@@ -416,6 +418,7 @@ class WindowsDesktop:
         self.cache = None
         self.held = set()
         self.event_lock = threading.RLock()
+        self.interrupted = threading.Event()
         self.stopped = lambda: None
         self.safety_cache = None
         self.speech = None
@@ -532,6 +535,8 @@ class WindowsDesktop:
         return target
 
     def _send(self, flags, x=0, y=0, data=0):
+        if self.interrupted.is_set() and flags not in (4, 16):
+            raise Refuse("Stopped.")
         w=self.w
         class Mouse(ctypes.Structure):
             _fields_=[("dx",w.LONG),("dy",w.LONG),("mouseData",w.DWORD),("dwFlags",w.DWORD),("time",w.DWORD),("dwExtraInfo",ctypes.c_size_t)]
@@ -556,7 +561,6 @@ class WindowsDesktop:
                 vx,vy=self.u.GetSystemMetrics(76),self.u.GetSystemMetrics(77)
                 width,height=self.u.GetSystemMetrics(78),self.u.GetSystemMetrics(79)
                 with self.event_lock:
-                    check()
                     self._send(0x8000|0x4000|0x0001,round((px-vx)*65535/max(1,width-1)),round((py-vy)*65535/max(1,height-1)))
                 time.sleep(.008)
             if action=="move":
@@ -566,10 +570,10 @@ class WindowsDesktop:
                 raise Refuse("Something covers that target. Please ask again.")
             down,up=(8,16) if action=="right-click" else (2,4)
             for _ in range(2 if action=="double-click" else 1):
+                check()
                 with self.event_lock:
-                    check()
-                    self.held.add(up)
                     self._send(down)
+                    self.held.add(up)
                 time.sleep(.025)
                 with self.event_lock:
                     self._send(up); self.held.discard(up)
@@ -584,8 +588,9 @@ class WindowsDesktop:
         window=self.front(); l,t,r,b=window.rect
         self.act(window,Target("window",(l,t,r,b)),"move",check)
         for _ in range(abs(count)):
+            check()
             with self.event_lock:
-                check(); self._send(0x0800,data=120 if count>0 else -120)
+                self._send(0x0800,data=120 if count>0 else -120)
             time.sleep(.04)
 
     def release(self):
@@ -596,7 +601,11 @@ class WindowsDesktop:
                 finally:
                     self.held.discard(up)
 
+    def interrupt(self):
+        self.interrupted.set()
+
     def watch(self, stopped):
+        self.interrupted.clear()
         self.stopped=stopped
         if self.thread and self.thread.is_alive():
             self._speech_watch()
@@ -683,11 +692,7 @@ while($true) {
 
     def pause(self):
         if self.speech and self.speech.poll() is None:
-            self.speech.kill()
-            try:
-                self.speech.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                pass
+            self.speech.kill()  # never wait inside a low-level input hook
 
     def close(self):
         self.release()
