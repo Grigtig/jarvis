@@ -717,10 +717,48 @@ def _proc_name(key):
     return re.sub(r"\.exe$", "", re.split(r"[\\/]", exe)[-1], flags=re.I)
 
 
-_CLOSE_PS = r"""
-$ErrorActionPreference = 'SilentlyContinue'
-$env:JARVIS_PIDS -split ',' | ForEach-Object { [void](Get-Process -Id $_).CloseMainWindow() }
-"""
+def _press_x(programs):
+    """Ask each open window of these programs to close, exactly like its X button. Windows only."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    each = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = [each, wintypes.LPARAM]
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.GetWindow.argtypes, user32.GetWindow.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    pids = {p.pid for p in programs}
+
+    def visit(window, _):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+        if pid.value in pids and user32.IsWindowVisible(window) and not user32.GetWindow(window, 4):  # 4: its owner
+            user32.PostMessageW(window, 0x0010, 0, 0)  # WM_CLOSE
+        return True
+
+    user32.EnumWindows(each(visit), 0)
+
+
+def _end(target, seconds=10):
+    """Force it closed, also when it starts itself again. True when it stayed closed for a second."""
+    until, quiet = time.monotonic() + seconds, None
+    while time.monotonic() < until:
+        programs = running(target)
+        if not programs:
+            quiet = quiet or time.monotonic()
+            if time.monotonic() - quiet >= 1:
+                return True
+            time.sleep(0.25)
+            continue
+        quiet = None
+        for p in programs:
+            try:
+                p.kill()
+            except psutil.Error:
+                pass  # gone already, or Windows protects it: the next look shows which
+        psutil.wait_procs(programs, timeout=1)
+    return False
 
 
 def closable(query):
@@ -768,22 +806,15 @@ def close_now(target, force=False):
         return f"{label} isn't running."
     try:
         if force:
-            for p in programs:
-                try:
-                    p.kill()
-                except psutil.Error:
-                    pass  # gone already, or Windows protects it: counted below
-        else:
-            subprocess.run(["powershell", "-NoProfile", "-Command", _CLOSE_PS], capture_output=True, timeout=30,
-                           env={**os.environ, "JARVIS_PIDS": ",".join(str(p.pid) for p in programs)},
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        left = psutil.wait_procs(programs, timeout=4)[1]
+            if _end(target):
+                return f"{label} is closed."
+            return f"Windows wouldn't let me close {label}. Close it yourself, or in Task Manager."
+        _press_x(programs)
+        psutil.wait_procs(programs, timeout=8)
+        if not running(target):
+            return f"{label} is closed."
     except Exception as e:
         return f"I couldn't close {label}: {e}"
-    if not left:
-        return f"{label} is closed."
-    if force:
-        return f"Windows wouldn't let me close {label}. Close it yourself, or in Task Manager."
     return f"I asked {label} to close, but it's still running. Say force close {label.lower()} to end it."
 
 

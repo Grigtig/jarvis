@@ -43,6 +43,19 @@ def test_yes_closes(game):
     assert game.wait(5) is not None and jarvis.question() is None
 
 
+def test_force_close_also_ends_one_that_starts_again(tmp_path, monkeypatch):
+    """Some launchers start themselves again. A single kill would call that closed."""
+    made = []
+
+    def programs(target):
+        if len(made) < 2 and (not made or made[-1].poll() is not None):
+            made.append(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]))
+        return [psutil.Process(p.pid) for p in made if p.poll() is None]
+    monkeypatch.setattr(jarvis, "running", programs)
+    assert jarvis.close_now({"label": "Test Game"}, True) == "Test Game is closed."
+    assert len(made) == 2 and all(p.poll() is not None for p in made)
+
+
 @pytest.mark.parametrize("reply", ["No", "no thanks", "Don\u2019t", "cancel", "never mind", "leave it open"])
 def test_no_leaves_it_open(game, reply):
     jarvis.handle("force close test game")
