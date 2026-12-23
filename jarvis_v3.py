@@ -19,6 +19,7 @@ import time
 import urllib.parse
 import urllib.request
 import wave
+from collections import deque
 from pathlib import Path
 
 try:
@@ -35,8 +36,10 @@ _MONITOR_STOP = threading.Event()
 _MONITOR_THREAD = None
 _PRESENTMON_PROC = None
 _PRESENTMON_GAME = None
-_PRESENTMON_FILE = None
 _PRESENTMON_ERROR = None
+_PRESENTMON_RETRY = 0
+_FRAMES = None
+FPS_PERMISSION = "FPS needs a one-time permission: run Allow FPS.bat, then restart your PC"
 
 KNOWN_GAME_PROCESSES = {
     "robloxplayerbeta.exe": "Roblox",
@@ -100,7 +103,7 @@ def detect_game(jv=None):
         pass
     ignored = {"steam.exe", "steamwebhelper.exe", "explorer.exe", "discord.exe", "chrome.exe",
                "msedge.exe", "opera.exe", "spotify.exe", "searchhost.exe", "taskmgr.exe",
-               "python.exe", "jarvis.exe", "dwm.exe", "nvcontainer.exe"}
+               "python.exe", "jarvis.exe", "wallpaper32.exe", "wallpaper64.exe", "dwm.exe", "nvcontainer.exe"}
     for proc in psutil.process_iter(["name", "exe", "memory_info"]):
         try:
             name = (proc.info.get("name") or "").strip()
@@ -153,28 +156,55 @@ def gpu_metrics():
 
 
 def _presentmon_exe(jv=None):
-    candidates = []
-    if jv:
-        try:
-            custom = jv.load_settings().get("presentmon_path")
-            if custom:
-                candidates.append(Path(custom))
-        except Exception:
-            pass
+    here = Path(getattr(sys, "_MEIPASS", None) or Path(__file__).resolve().parent)
+    candidates = [here / "tools" / "PresentMon.exe", here / "PresentMon.exe"]
+    if jv and _settings(jv).get("presentmon_path"):
+        candidates.insert(0, Path(_settings(jv)["presentmon_path"]))
     if getattr(sys, "frozen", False):
         candidates.append(Path(sys.executable).resolve().parent / "PresentMon.exe")
-    candidates.append(Path(__file__).resolve().parent / "PresentMon.exe")
     found = shutil.which("PresentMon.exe") or shutil.which("PresentMon")
     if found:
         candidates.append(Path(found))
-    for path in candidates:
-        if path.is_file():
-            return str(path)
-    return None
+    return next((str(path) for path in candidates if path.is_file()), None)
+
+
+class FrameReader:
+    """Turns PresentMon's live CSV lines into frames per second over the last two seconds."""
+
+    def __init__(self):
+        self.lock, self.header, self.frames = threading.Lock(), None, deque(maxlen=2000)
+
+    def line(self, text):
+        cells = [c.strip() for c in text.strip().split(",")]
+        if self.header is None:
+            low = [c.lower() for c in cells]
+            key = next((k for k in ("msbetweenpresents", "frametime") if k in low), None)
+            if key:
+                self.header = low.index(key), low.index("swapchainaddress") if "swapchainaddress" in low else None
+            return
+        ms, chain = self.header
+        try:
+            value = float(cells[ms])
+        except (ValueError, IndexError):
+            return
+        if 0.1 <= value <= 2000:
+            with self.lock:
+                self.frames.append((time.monotonic(), cells[chain] if chain is not None else "", value))
+
+    def fps(self):
+        with self.lock:
+            now = time.monotonic()
+            recent = [f for f in self.frames if now - f[0] < 2.5]
+        if not recent:
+            return None
+        chains = [f[1] for f in recent]  # a launcher or overlay in the same program draws its own frames
+        main = max(set(chains), key=chains.count)
+        times = [f[2] for f in recent if f[1] == main]
+        return round(1000 * len(times) / sum(times))
 
 
 def _stop_presentmon():
-    global _PRESENTMON_PROC, _PRESENTMON_GAME, _PRESENTMON_FILE
+    global _PRESENTMON_PROC, _PRESENTMON_GAME, _FRAMES
     if _PRESENTMON_PROC and _PRESENTMON_PROC.poll() is None:
         try:
             _PRESENTMON_PROC.terminate()
@@ -184,77 +214,53 @@ def _stop_presentmon():
                 _PRESENTMON_PROC.kill()
             except Exception:
                 pass
-    _PRESENTMON_PROC = None
-    _PRESENTMON_GAME = None
-    _PRESENTMON_FILE = None
+    _PRESENTMON_PROC = _PRESENTMON_GAME = _FRAMES = None
 
 
 def _start_presentmon(game_exe, jv=None):
-    global _PRESENTMON_PROC, _PRESENTMON_GAME, _PRESENTMON_FILE, _PRESENTMON_ERROR
+    global _PRESENTMON_PROC, _PRESENTMON_GAME, _PRESENTMON_ERROR, _PRESENTMON_RETRY, _FRAMES
     if os.name != "nt" or not game_exe:
         return
     if _PRESENTMON_PROC and _PRESENTMON_PROC.poll() is None and _PRESENTMON_GAME == game_exe:
         return
+    if _PRESENTMON_GAME == game_exe and time.monotonic() < _PRESENTMON_RETRY:
+        return  # it just failed for this game; don't start it again every two seconds
     _stop_presentmon()
+    _PRESENTMON_GAME, _PRESENTMON_RETRY = game_exe, time.monotonic() + 60
     exe = _presentmon_exe(jv)
     if not exe:
-        _PRESENTMON_ERROR = "PresentMon.exe not found"
+        _PRESENTMON_ERROR = "The tools folder is missing, so FPS can't be measured"
         return
     try:
-        data_dir = Path(os.environ.get("APPDATA", str(Path.home()))) / "JARVIS" / "telemetry"
-        data_dir.mkdir(parents=True, exist_ok=True)
-        output = data_dir / "presentmon-live.csv"
-        try:
-            output.unlink(missing_ok=True)
-        except Exception:
-            pass
-        _PRESENTMON_PROC = subprocess.Popen(
-            [exe, "--process_name", game_exe, "--output_file", str(output),
-             "--no_console_stats", "--v2_metrics", "--terminate_on_proc_exit"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=_hidden_flags())
-        _PRESENTMON_GAME, _PRESENTMON_FILE = game_exe, output
-        _PRESENTMON_ERROR = None
+        # A stopped PresentMon leaves its Windows trace running, so the next one has to take it over.
+        proc = subprocess.Popen(
+            [exe, "--process_name", game_exe, "--output_stdout", "--no_console_stats", "--session_name", "JARVIS",
+             "--stop_existing_session", "--terminate_on_proc_exit"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", creationflags=_hidden_flags())
     except Exception as e:
-        _PRESENTMON_ERROR = str(e)
-        _PRESENTMON_PROC = None
+        _PRESENTMON_ERROR = f"FPS can't be measured: {e}"
+        return
+    _PRESENTMON_PROC, _FRAMES, _PRESENTMON_ERROR = proc, FrameReader(), None
+    threading.Thread(target=_read_frames, args=(proc, _FRAMES), daemon=True).start()
+    threading.Thread(target=_read_problem, args=(proc,), daemon=True).start()
 
 
-def _read_presentmon_fps():
-    if not _PRESENTMON_FILE or not _PRESENTMON_FILE.exists():
-        return None
-    try:
-        with _PRESENTMON_FILE.open("rb") as f:
-            header = f.readline().decode("utf-8-sig", "replace").strip()
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(max(0, size - 1_500_000))
-            tail = f.read().decode("utf-8-sig", "replace")
-        lines = tail.splitlines()
-        if len(lines) > 1 and not lines[0].startswith(header.split(",")[0]):
-            lines = lines[1:]
-        text = header + "\n" + "\n".join(lines[-300:])
-        rows = list(csv.DictReader(text.splitlines()))
-        if not rows:
-            return None
-        keys = list(rows[-1].keys())
-        key = next((k for k in keys if k and k.strip().lower() in
-                    ("msbetweenpresents", "msbetweendisplaychange", "msbetweenpresent")), None)
-        if not key:
-            return None
-        vals = []
-        for row in rows[-120:]:
-            try:
-                value = float(row.get(key, ""))
-                if 0.1 <= value <= 1000:
-                    vals.append(value)
-            except Exception:
-                pass
-        if not vals:
-            return None
-        return round(1000.0 / (sum(vals) / len(vals)))
-    except Exception:
-        return None
+def _read_frames(proc, frames):
+    for line in proc.stdout:
+        frames.line(line)
+
+
+def _read_problem(proc):
+    global _PRESENTMON_ERROR
+    text = proc.stderr.read().strip()
+    if proc is _PRESENTMON_PROC and proc.wait() != 0:
+        denied = "denied" in text.lower() or "performance log" in text.lower()
+        _PRESENTMON_ERROR = FPS_PERMISSION if denied else "FPS can't be measured: " + (text.splitlines() or ["PresentMon stopped"])[0][:120]
+
+
+def fps_problem():
+    """Why FPS can't be measured, or ""."""
+    return _PRESENTMON_ERROR or ""
 
 
 def metrics_snapshot(jv=None):
@@ -271,13 +277,14 @@ def metrics_snapshot(jv=None):
     out["game_exe"] = game["exe"] if game else None
     if game:
         _start_presentmon(game["exe"], jv)
-        out["fps"] = _read_presentmon_fps()
-        out["fps_note"] = "PresentMon active" if out["fps"] is not None else "Waiting for frame data"
+        frames = _FRAMES
+        out["fps"] = frames.fps() if frames else None
+        out["fps_note"] = "" if out["fps"] is not None else "Measuring..."
     else:
         _stop_presentmon()
         out["fps"] = None
         out["fps_note"] = "Launch a game to measure FPS"
-    if _PRESENTMON_ERROR:
+    if game and _PRESENTMON_ERROR:
         out["fps_note"] = _PRESENTMON_ERROR
     with _METRICS_LOCK:
         _METRICS.update(out)
@@ -306,11 +313,18 @@ def start_monitor(jv=None, callback=None, interval=2.0):
 
 def stop_monitor():
     _MONITOR_STOP.set()
+    _stop_presentmon()
 
 
 def current_game():
     with _METRICS_LOCK:
         return _METRICS.get("game")
+
+
+def latest():
+    """The newest readings of the PC monitor."""
+    with _METRICS_LOCK:
+        return dict(_METRICS)
 
 
 def dashboard_text():

@@ -1,4 +1,4 @@
-JARVIS 5.0 - GAMING DESKTOP ASSISTANT
+JARVIS 6.0 - GAMING DESKTOP ASSISTANT
 
 Read README_JARVIS_4.txt for the full installation guide, commands, feature
 status, optional integrations, and security notes.

@@ -11,9 +11,13 @@ import time
 import jarvis
 import jarvis4_core as j4
 import jarvis_ai
+import jarvis_sessions
 import jarvis_v3
+import jarvis_vision
+from jarvis_coach import COACH
+from jarvis_remote import REMOTE
 
-VERSION = "5.0"
+VERSION = "6.0"
 ORIG_SPEAK = jarvis.speak
 
 
@@ -32,6 +36,10 @@ def format_card(text):
 def _weather():
     text = jarvis_v3.weather(jarvis.load_settings().get("weather_location", ""))
     return "Weather\n" + text, text
+
+
+def print_line(text):
+    print(text)  # looked up when called, so it follows sys.stdout into the conversation
 
 
 class Pipe:
@@ -64,6 +72,8 @@ class Engine:
         self.last_wake_message = ""
         self.wake_state = "off"
         self.metrics_snapshot = {}
+        self.look_key, self.last_look = None, 0.0
+        self.waiting_report = None          # a session report that came while he was busy
         sys.stdout = sys.stderr = Pipe(self.q)
         settings = jarvis.load_settings()
         self.hotkey = jarvis.HOTKEY
@@ -74,6 +84,16 @@ class Engine:
         self.wake_enabled = bool(settings.get("wake_word_enabled", False))
         self.voice_chat_enabled = bool(settings.get("voice_chat_enabled", False))
         self.overlay_enabled = bool(settings.get("overlay", True))
+        self.look_hotkey = settings.get("look_hotkey", "f8")
+        self.session_spoken = bool(settings.get("session_spoken", True))
+        self.tracker = jarvis_sessions.Tracker(on_end=lambda session: self.q.put(("session", session)))
+        COACH.set(False)  # it only ever starts when asked
+        COACH.say, COACH.busy, COACH.tell = self.coach_say, self.is_busy, print_line
+        COACH.changed = lambda: self.q.put(("call", self.show_coach))
+        jarvis_vision.ON_LOOK = lambda look: self.q.put(("call", lambda: self.show_look(look)))
+        REMOTE.ask = lambda text, run: self.call(self.ask, text, run)
+        REMOTE.status = lambda: {"activity": self.doing()}
+        REMOTE.changed = lambda: self.q.put(("call", self.show_remote))
         self.sources = {
             "news": lambda: jarvis.get_news(5), "deals": lambda: jarvis.get_deals(5),
             "trending": lambda: jarvis.get_trending(5), "wish": lambda: jarvis.get_wishlist_deals(5),
@@ -89,6 +109,9 @@ class Engine:
         """Everything that runs in the background. Call once the window is up."""
         self.setup_tray()
         self.bind_hotkey(self.hotkey)
+        self.bind_look(self.look_hotkey)
+        if jarvis.read_settings().get("remote_on"):
+            print(f"({REMOTE.turn(True)})")
         self.refresh_all()
         jarvis_v3.start_monitor(jarvis, callback=lambda snap: self.q.put(("metrics", snap)), interval=2.0)
         j4.start_smart_monitor(30)
@@ -112,6 +135,9 @@ class Engine:
     def show_wake(self): pass                     # self.wake_state changed
     def show_error(self): pass
     def show_alert(self): pass
+    def show_look(self, look): pass               # he looked at the screen
+    def show_coach(self): pass                    # Live Coach changed
+    def show_remote(self): pass                   # the phone remote or its phones changed
     def show_overlay(self, state, text): pass
     def fade_overlay(self): pass
     def show_window(self): pass
@@ -144,9 +170,43 @@ class Engine:
                 self.q.put(("idle",))
         threading.Thread(target=wrap, daemon=True).start()
 
-    def command(self, text, overlay=False):
+    def call(self, fn, *args):
+        """Run something on the engine's thread, from any other thread, and wait for its result."""
+        box, done = {}, threading.Event()
+
+        def job():
+            try:
+                box["value"] = fn(*args)
+            except Exception as e:
+                box["error"] = e
+            finally:
+                done.set()
+        self.q.put(("call", job))
+        if not done.wait(15):
+            raise TimeoutError("JARVIS did not answer. Please try again.")
+        if "error" in box:
+            raise box["error"]
+        return box.get("value")
+
+    def ask(self, text, run=None):
+        """Something typed. Returns False when JARVIS is busy, so the sender can keep it."""
+        text = text.strip()
+        if not text or self.busy:
+            return False
+        self.run(lambda: self.command(text, run=run))
+        return True
+
+    def is_busy(self):
+        return self.busy or self.listening or self.recording.is_set() or jarvis.SPEAKING.is_set()
+
+    def doing(self):
+        speaking = jarvis.SPEAKING.is_set() and not self.muted
+        return ("listening" if self.listening else "speaking" if speaking else
+                "thinking" if self.thinking else "working" if self.busy else "idle")
+
+    def command(self, text, overlay=False, run=None):
         print(f"You: {text}")
-        res = jarvis.handle(text)
+        res = (run or jarvis.handle)(text)
         if res is None:
             jarvis.say("Goodbye.")
             self.q.put(("quit",))
@@ -163,6 +223,52 @@ class Engine:
             if jarvis.SPEAKING.is_set():
                 jarvis.STOP_SPEAKING.set()  # cut the reply short, then listen
             self.mic()
+
+    # ---------------------------------------------------------------- looking and coaching
+    def look(self):
+        """The look key or button: what should I do, from what is on screen."""
+        now = time.monotonic()
+        held, self.last_look = now - self.last_look < 0.6, now
+        if held or self.busy:
+            return False
+        self.q.put(("ov", "thinking", "Looking at your screen"))
+        self.run(lambda: self.command("What should I do?", overlay=True))
+        return True
+
+    def coach_say(self, advice):
+        """Called by the coach. Advice that has to wait is out of date, so it is dropped instead."""
+        if self.is_busy():
+            return False
+        self.q.put(("coach_says", advice))
+        return True
+
+    def give_report(self, session):
+        display, spoken = jarvis_sessions.report(session)
+        if self.busy:
+            self.waiting_report = session
+        elif self.session_spoken:
+            self.run(lambda: jarvis.say(display, spoken))
+        else:
+            print("JARVIS: " + display)
+
+    def bind_look(self, combo):
+        """The second global hotkey: look at the game."""
+        try:
+            import keyboard
+            key = keyboard.add_hotkey(combo, lambda: self.q.put(("call", self.look)))
+        except ImportError:
+            return False
+        except Exception as e:
+            print(f"(couldn't set the look key '{combo}': {e})")
+            return False
+        if self.look_key is not None:
+            try:
+                keyboard.remove_hotkey(self.look_key)
+            except Exception:
+                pass
+        self.look_key, self.look_hotkey = key, combo
+        self.q.put(("hotkey_set",))
+        return True
 
     def on_hotkey(self):
         """Holding a key down repeats it. Without this, a long press starts and then cancels."""
@@ -243,7 +349,7 @@ class Engine:
         self.q.put(("hotkey_set",))
         return True
 
-    def change_hotkey(self):
+    def change_hotkey(self, look=False):
         def job():
             try:
                 import keyboard
@@ -256,9 +362,12 @@ class Engine:
             except Exception as e:
                 print(f"(couldn't read your keys: {e})")
                 return
-            if self.bind_hotkey(combo):
-                jarvis.save_setting("hotkey", combo)
-                print(f"(hotkey set to {combo})")
+            if combo == (self.hotkey if look else self.look_hotkey):
+                print("(that key is already used by JARVIS. Pick another one.)")
+                self.q.put(("hotkey_set",))
+            elif (self.bind_look if look else self.bind_hotkey)(combo):
+                jarvis.save_setting("look_hotkey" if look else "hotkey", combo)
+                print(f"({'look key' if look else 'hotkey'} set to {combo})")
         threading.Thread(target=job, daemon=True).start()
 
     def start_wake_word(self):
@@ -316,6 +425,18 @@ class Engine:
             jarvis.save_setting("startup_enabled", bool(on))
         print(f"({message})")
         return bool(on) if ok else not on
+
+    def set_session_spoken(self, on):
+        self.session_spoken = bool(on)
+        jarvis.save_setting("session_spoken", self.session_spoken)
+
+    def save_vision(self, name):
+        name = name.strip()
+        if not name or jarvis_ai.is_cloud(name):
+            return "Pick a model that runs on this PC."
+        jarvis.save_setting("vision_model", name)
+        print(f"(Screen vision: {name} on this PC.)")
+        return ""
 
     def save_profile(self, steam, weather):
         jarvis.save_setting("steam_profile", steam.strip())
@@ -391,8 +512,9 @@ class Engine:
     def exit_app(self):
         jarvis.STOP_SPEAKING.set()
         jarvis.CANCEL.set()
-        for stop in (lambda: self.wake_listener and self.wake_listener.stop(), jarvis_v3.stop_monitor,
-                     j4.stop_smart_monitor, j4.stop_remote, lambda: self.tray_icon and self.tray_icon.stop()):
+        self.tracker.on_end = lambda session: None
+        for stop in (lambda: COACH.set(False), self.tracker.finish, lambda: self.wake_listener and self.wake_listener.stop(), jarvis_v3.stop_monitor,
+                     j4.stop_smart_monitor, REMOTE.stop, lambda: self.tray_icon and self.tray_icon.stop()):
             try:
                 stop()
             except Exception:
@@ -410,7 +532,10 @@ class Engine:
             self.show_busy()
         if line.startswith(("(error:", "(microphone problem")):
             self.show_error()
-        self.show_line("dim" if line.startswith("(") else self.block, line)
+        who = "dim" if line.startswith("(") else self.block
+        first = line.startswith(("You:", "JARVIS:"))
+        REMOTE.note(who, line.split(":", 1)[1].strip() if first else line, first)
+        self.show_line(who, line)
 
     def drain(self):
         try:
@@ -432,6 +557,9 @@ class Engine:
             self.fade_overlay()
             if self.listen_pending:
                 self.mic()
+            elif self.waiting_report:
+                report, self.waiting_report = self.waiting_report, None
+                self.give_report(report)
         elif kind == "ov":
             if self.overlay_enabled:
                 self.show_overlay(*args)
@@ -447,6 +575,14 @@ class Engine:
         elif kind == "metrics":
             self.metrics_snapshot = args[0]
             self.show_metrics(args[0])
+            self.tracker.feed(args[0])
+        elif kind == "session":
+            self.give_report(args[0])
+        elif kind == "coach_says":
+            if not self.is_busy():
+                if self.overlay_enabled:
+                    self.show_overlay("answer", args[0])
+                self.run(lambda: jarvis.say(args[0]))
         elif kind == "wake":
             if self.wake_enabled:
                 self.mic(max_wait=8)

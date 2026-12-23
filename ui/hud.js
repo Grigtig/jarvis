@@ -187,8 +187,10 @@ function showWake() {
   chip.classList.toggle("bad", on && s === "error");
   showHint();
 }
-function showHotkey(combo) {
+function showHotkey(combo, look) {
   state.hotkey = combo;
+  $("look-key").textContent = $("look-key-now").textContent = look.toUpperCase();
+  $("look-help").textContent = "Works in a game. He looks and tells you what to do.";
   $("hotkey").textContent = $("hotkey-now").textContent = combo.toUpperCase();
   $("hotkey-help").textContent = "F2 also works while this window is focused.";
 }
@@ -203,6 +205,8 @@ function showSettings(open) {
   $("settings").hidden = !open;
   $("open-settings").setAttribute("aria-expanded", open);
   clearInterval(aiTimer);
+  $("pair-code").hidden = true;
+  $("pair-note").textContent = "";
   if (open) { checkModels(); loadMics(); pollDownload(); aiTimer = setInterval(pollDownload, 700); }
   else $("open-settings").focus();
 }
@@ -229,6 +233,7 @@ async function checkModels(ask = () => api.models()) {
     return b;
   }));
   showModel();
+  showVision();
 }
 const picked = () => $("ai-model").value.trim();
 const has = (n) => (ai.installed || []).some((i) => i === n || i === n + ":latest");
@@ -246,8 +251,10 @@ async function pollDownload() {
   $("ai-cancel").disabled = !job.running;
   $("ai-bar").hidden = !job.running;
   $("ai-bar").value = job.percent;
+  if (job.running || was.running) $("vision-progress").textContent = job.running ? `${job.model}: ${job.text}` : job.text;
+  $("vision-download").disabled = $("vision-download").disabled || job.running;
   $("ai-progress").textContent = job.running ? `${job.model}: ${job.text}` : job.text;
-  if (job.finished !== aiFinished) { aiFinished = job.finished; checkModels(); } else if (was.running !== job.running) showModel();
+  if (job.finished !== aiFinished) { aiFinished = job.finished; checkModels(); } else if (was.running !== job.running) { showModel(); showVision(); }
 }
 function buildSettings() {
   for (const s of $("settings").querySelectorAll("section")) {
@@ -268,7 +275,8 @@ function buildSettings() {
   $("steam").value = state.steam;
   $("weather").value = state.weather;
   $("profile-save").onclick = async () => { await api.save_profile($("steam").value, $("weather").value); tell("Saved."); };
-  $("hotkey-change").onclick = () => { $("hotkey-help").textContent = "Press the keys you want, then let go."; api.change_hotkey(); };
+  $("hotkey-change").onclick = () => { $("hotkey-help").textContent = "Press the keys you want, then let go."; api.change_hotkey(false); };
+  buildGaming();
 
   $("mic-level").value = state.voice.level;
   $("mic-level").oninput = () => { $("mic-level-out").textContent = Number($("mic-level").value).toFixed(2); };
@@ -298,6 +306,55 @@ function buildSettings() {
     if (!problem) $("ai-key").value = "";
   };
 }
+// ---------------------------------------------------------------- the screen panel, Live Coach and the phone
+function showLook({ image, seen, seconds, game }) {
+  $("screen-image").src = $("big-image").src = "data:image/jpeg;base64," + image;
+  $("screen-note").textContent = seen;
+  $("screen-note").title = seen;
+  $("screen").hidden = false;
+  $("screen-open").title = `${game || "Your screen"}, ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Took ${seconds} seconds.`;
+}
+function showCoach(on) {
+  $("coach-note").textContent = on ? `Live Coach is ${state.coach_state}.` : "He looks more often in fights and less in menus, and slows down if your PC needs the power.";
+  document.querySelector(".chip[data-switch=coach]").title = on ? `Live Coach is ${state.coach_state}` : "";
+}
+function showRemote() {
+  const { on, phones } = state.remote;
+  $("pairing").hidden = !on;
+  if (phones.length !== $("phones").children.length) $("pair-code").hidden = true;  // the code has been used
+  $("phones").replaceChildren(...phones.map((p) => make("div", { className: "row" }, make("span", { textContent: `${p.name}, added ${p.since}` }),
+    make("button", { type: "button", textContent: "Remove", onclick: () => api.forget_phone(p.id) }))));
+  if (!phones.length) $("phones").replaceChildren();
+}
+async function pair() {
+  const link = await api.pair();
+  if (!link) { $("pair-note").textContent = "This PC isn't connected to a network."; return; }
+  const code = qrcode(0, "M");
+  code.addData(link); code.make();
+  $("pair-code").innerHTML = code.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+  $("pair-code").hidden = false;
+  $("pair-note").textContent = "Scan this with your phone's camera. It works for one phone, for ten minutes.";
+}
+function showVision() {
+  const now = $("vision-model").value || state.vision, have = ai.installed || [], sees = (n) => (ai.facts[n] || []).includes("vision");
+  const names = [...new Set([...have.filter(sees), ...Object.keys(ai.suggested).filter((n) => n.includes("-vl")), state.vision])];
+  $("vision-model").replaceChildren(...names.map((n) => new Option(have.some((h) => h === n || h === n + ":latest") ? n : `${n} (not downloaded)`, n)));
+  $("vision-model").value = now;
+  const missing = ai.installed != null && !has(now);
+  $("vision-download").disabled = !missing || job.running;
+  $("vision-note").textContent = ai.installed == null ? ai.problem || "" : missing ? `Not downloaded yet. ${ai.suggested[now] || ""}` : "Ready.";
+}
+function buildGaming() {
+  $("look-change").onclick = () => { $("look-help").textContent = "Press the key you want, then let go."; api.change_hotkey(true); };
+  $("vision-model").onchange = async () => { state.vision = $("vision-model").value; await api.save_vision(state.vision); showVision(); };
+  $("vision-download").onclick = async () => { $("vision-progress").textContent = await api.download($("vision-model").value); pollDownload(); };
+  $("pair-new").onclick = pair;
+  $("look").onclick = async () => { if (!await api.look()) tell("One moment, he's still busy."); };
+  $("screen-open").onclick = () => $("big").showModal();
+  $("big").onclick = () => $("big").close();
+  showCoach(state.switches.coach);
+  showRemote();
+}
 function buildMenus() {
   const closeAll = () => { for (const m of $("menus").children) { m.lastChild.hidden = true; m.firstChild.setAttribute("aria-expanded", false); } };
   for (const [title, items] of Object.entries(state.commands)) {
@@ -307,7 +364,7 @@ function buildMenus() {
   }
   document.addEventListener("click", closeAll);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { closeAll(); if (!$("settings").hidden) showSettings(false); }
+    if (e.key === "Escape" && !$("big").open) { closeAll(); if (!$("settings").hidden) showSettings(false); }
     if (e.key === "F2") { e.preventDefault(); api.mic(); }
   });
 }
@@ -325,7 +382,10 @@ const HANDLERS = {
   level({ value }) { level = value; },
   metrics({ snap }) { showMetrics(snap); },
   wake({ on, state: s }) { state.wake = { on, state: s }; showWake(); },
-  hotkey({ combo }) { showHotkey(combo); },
+  hotkey({ combo, look }) { showHotkey(combo, look); },
+  look: showLook,
+  coach({ on, state: s }) { state.coach_state = s; showSwitch("coach", on); showCoach(on); },
+  remote(r) { state.remote = r; showSwitch("remote", r.on); showRemote(); },
   failed() { orb.fail = 0; showActivity(); setTimeout(showActivity, 2700); },
   alert() { orb.wake = 0; },
   visible({ on }) { shown = on; },
@@ -344,7 +404,7 @@ async function listen() {
 async function start() {
   api = window.pywebview.api;
   state = await api.hello();
-  showHotkey(state.hotkey);
+  showHotkey(state.hotkey, state.look_hotkey);
   buildMenus(); buildStats(); buildRings(); buildFeeds(); buildSettings();
   setAccent(state.accent);
   for (const [name, on] of Object.entries(state.switches)) showSwitch(name, on);

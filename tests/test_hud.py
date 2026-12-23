@@ -75,7 +75,7 @@ def hud(monkeypatch):
                            (jarvis_ai, "problem", lambda model: ""),
                            (jarvis_hud.Hud, "refresh_all", lambda self: None),
                            (jarvis_hud.Hud, "setup_tray", lambda self: setattr(self, "tray_icon", types.SimpleNamespace(stop=lambda: None))),
-                           (jarvis_hud.Hud, "bind_hotkey", lambda self, c: True)):
+                           (jarvis_hud.Hud, "bind_hotkey", lambda self, c: True), (jarvis_hud.Hud, "bind_look", lambda self, c: True)):
         monkeypatch.setattr(obj, name, new)
     monkeypatch.setattr("sys.stdout", None); monkeypatch.setattr("sys.stderr", None)
     monkeypatch.setattr("sys.argv", ["jarvis_gui.py"])
@@ -157,6 +157,33 @@ def test_every_switch_reports_and_saves_its_position(hud):
         assert hud.api.switch("startup", True) is False  # refused here, so the switch must fall back
 
 
+def test_look_button_coach_and_session_report(hud, monkeypatch):
+    assert hud.api.look() is True
+    assert wait(lambda: hud.commands == ["What should I do?"] and hud.names()[-1:] == ["idle"])
+    assert ("show", "thinking", "Looking at your screen") in hud.overlay
+    jarvis_hud.jarvis_vision.ON_LOOK({"image": "abc", "seen": "a tree", "moment": "quiet", "game": "X", "seconds": 1, "live": False})
+    assert wait(lambda: hud.got("look") and hud.got("look")[0]["image"] == "abc")
+    monkeypatch.setattr(jarvis_hud.jarvis_v3, "latest", lambda: {"game": None})
+    assert hud.api.switch("coach", True) is True and wait(lambda: any(e["on"] for e in hud.got("coach")))
+    hud.talk.clear()
+    assert jarvis_hud.COACH.say("Heal now.") is True
+    assert wait(lambda: hud.names()[-1:] == ["speaking"]) and jarvis_hud.COACH.say("Too late.") is False
+    hud.hud.q.put(("session", {"game": "X", "started": 0, "ended": 600, **jarvis_hud.jarvis_sessions.summarise([(60,) * 6] * 20)}))
+    assert wait(lambda: hud.hud.waiting_report)  # he finishes talking first
+    hud.talk.set()
+    assert wait(lambda: hud.hud.waiting_report is None and hud.names()[-1:] == ["idle"])
+    assert hud.api.switch("coach", False) is False
+
+
+def test_phone_remote_switch(hud, monkeypatch):
+    monkeypatch.setattr(sys.modules["jarvis_remote"], "PORT", 18766)
+    assert hud.api.pair() == ""
+    assert hud.api.switch("remote", True) is True and hud.api.state()["remote"]["on"]
+    code, problem = jarvis_hud.REMOTE.command("system status")
+    assert code == 200 and wait(lambda: hud.commands == ["system status"])
+    assert hud.api.switch("remote", False) is False and jarvis.load_settings()["remote_on"] is False
+
+
 def test_settings_are_saved(hud):
     assert hud.api.save_voice("Headset", 0.4, False) == ""
     hud.api.save_profile(" ethan ", " Sydney ")
@@ -204,8 +231,9 @@ def test_every_old_control_is_in_the_new_window():
     old = (UI.parent / "jarvis_gui.py").read_text(encoding="utf-8")
     commands = re.findall(r'\("[^"]+", "([^"]+)"\)', old[old.index("def build_sidebar"):old.index("]:", old.index("def build_sidebar"))])
     assert len(commands) == 14
-    assert set(commands) == {c for items in jarvis_hud.COMMANDS.values() for _, c in items}
-    assert set(re.findall(r'data-switch="(\w+)"', HTML)) == {"wake", "mute", "voice_chat", "overlay", "startup", "offline"}
+    assert set(commands) <= {c for items in jarvis_hud.COMMANDS.values() for _, c in items}
+    assert set(re.findall(r'data-switch="(\w+)"', HTML)) == {"wake", "mute", "voice_chat", "overlay", "startup", "offline",
+                                                              "coach", "session_spoken", "remote"}
     assert set(re.findall(r'data-tab="([^"]+)"', HTML)) >= {"AI model", "Voice", "Controls"}
 
 

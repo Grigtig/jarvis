@@ -1,10 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Build JARVIS 5.0
+title Build JARVIS 6.0
 
 echo ======================================================
-echo              BUILDING JARVIS 5.0 EXE
+echo              BUILDING JARVIS 6.0 EXE
 echo ======================================================
 where python >nul 2>nul
 if errorlevel 1 (
@@ -67,6 +67,7 @@ echo Compiling JARVIS.exe. This may take several minutes...
 python -m PyInstaller --noconfirm --clean --onefile --windowed --name Jarvis --specpath build %ICON_ARGS% ^
   --add-data "%~dp0models;models" ^
   --add-data "%~dp0ui;ui" ^
+  --add-data "%~dp0tools;tools" ^
   --collect-all webview ^
   --collect-all pythonnet ^
   --collect-all clr_loader ^
@@ -106,7 +107,7 @@ if errorlevel 1 (
 
 echo.
 echo Creating desktop shortcut...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\JARVIS 5.0.lnk'); $s.TargetPath='%~dp0Jarvis.exe'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0Jarvis.exe'; $s.Save()" >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\JARVIS 6.0.lnk'); $s.TargetPath='%~dp0Jarvis.exe'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0Jarvis.exe'; $s.Save()" >nul 2>nul
 
 echo.
 echo BUILD COMPLETE!

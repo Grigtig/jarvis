@@ -155,8 +155,9 @@ def spoken(answer):
     return re.sub(r"<think>.*", "", answer, flags=re.S).strip()
 
 
-def chat(messages, model, images=None):
-    """One answer from a local model. `images` are base64 pictures for the last message."""
+def chat(messages, model, images=None, schema=None):
+    """One answer from a local model. `images` are base64 pictures for the last message.
+    With a JSON `schema` the answer is JSON in that shape."""
     check_model(model)
     can = capabilities(model)
     if can and "completion" not in can:
@@ -166,6 +167,8 @@ def chat(messages, model, images=None):
             raise AIError("no_vision", f"{model} can't read images. Pick one that can, such as qwen3-vl:4b-instruct.")
         messages = messages[:-1] + [{**messages[-1], "images": images}]
     body = {"model": model, "messages": messages, "stream": False, "options": {"num_predict": 700}}
+    if schema:
+        body["format"] = schema
     if "thinking" in can:
         body["think"] = False  # answers are spoken, so don't wait for hidden reasoning
         body["options"]["num_predict"] = 2048  # room for models that reason anyway

@@ -15,19 +15,24 @@ import webbrowser
 import jarvis
 import jarvis4_core as j4
 import jarvis_ai
+import jarvis_sessions
 import jarvis_v3
+import jarvis_vision
+from jarvis_coach import COACH
 from jarvis_engine import VERSION, Engine, format_card
 from jarvis_overlay import OverlayThread
+from jarvis_remote import REMOTE
 
 ACCENTS = {"cyan": "#2fd4ff", "blue": "#4f8dff", "violet": "#a06bff", "green": "#35e6a1",
            "gold": "#ffc14d", "red": "#ff3b30"}
 READY_TIMEOUT = 40  # seconds; the very first start of WebView2 on a PC can be slow
-# Every quick command, by menu. The classic sidebar has the same ones.
+# Every quick command, by menu. The classic sidebar has the main ones.
 COMMANDS = {
     "Discover": [["Daily briefing", "briefing"], ["News", "news"], ["Steam deals", "deals"],
                  ["Trending", "trending"], ["Wishlist", "wishlist"]],
-    "Games": [["My games", "my games"], ["Game coach", "game coach"], ["Read screen", "read screen"],
-              ["Save replay", "save highlight"]],
+    "Games": [["What should I do?", "what should i do"], ["Look at my screen", "look at my screen"],
+              ["Where was I?", "where was i"], ["Session report", "session report"], ["Game tips", "game coach"],
+              ["My games", "my games"], ["Save replay", "save highlight"]],
     "PC": [["System status", "system status"], ["System check", "agent system check"],
            ["Maintenance", "maintenance check"]],
     "Extras": [["Plugins", "plugin list"], ["Phone remote", "remote access"]],
@@ -69,6 +74,7 @@ class Feed:
 class Hud(Engine):
     def __init__(self):
         super().__init__()
+        REMOTE.shows_code = True
         settings = jarvis.load_settings()
         self.feed, self.window, self.running = Feed(), None, True
         self.accent = settings.get("accent") if settings.get("accent") in ACCENTS else "cyan"
@@ -101,32 +107,12 @@ class Hud(Engine):
         except Exception as e:  # one bad event must not stop the engine
             self.feed.put("line", who="dim", text=f"(error: {type(e).__name__}: {e})", first=False)
 
-    def call(self, fn, *args):
-        """Run something on the engine's thread and wait for its result."""
-        box, done = {}, threading.Event()
-
-        def job():
-            try:
-                box["value"] = fn(*args)
-            except Exception as e:
-                box["error"] = e
-            finally:
-                done.set()
-        self.q.put(("call", job))
-        if not done.wait(15):
-            raise TimeoutError("JARVIS did not answer. Please try again.")
-        if "error" in box:
-            raise box["error"]
-        return box.get("value")
-
     def watch(self):
         """Tell the page what JARVIS is doing and how loud it is."""
         if jarvis.AI_FAILED.is_set():
             jarvis.AI_FAILED.clear()
             self.show_error()
-        speaking = jarvis.SPEAKING.is_set() and not self.muted
-        now = ("listening" if self.listening else "speaking" if speaking else
-               "thinking" if self.thinking else "working" if self.busy else "idle")
+        now = self.doing()
         if now != self.activity:
             self.activity = now
             self.feed.put("activity", name=now)
@@ -145,7 +131,20 @@ class Hud(Engine):
         self.feed.put("card", key=key, text=format_card(text))
 
     def show_hotkey(self):
-        self.feed.put("hotkey", combo=self.hotkey)
+        self.feed.put("hotkey", combo=self.hotkey, look=self.look_hotkey)
+
+    def show_look(self, look):
+        self.feed.put("look", **{k: look[k] for k in ("image", "seen", "moment", "game", "seconds", "live")})
+
+    def show_coach(self):
+        self.feed.put("coach", on=COACH.on, state=COACH.state)
+
+    def show_remote(self):
+        self.feed.put("remote", **self.remote_state())
+
+    def remote_state(self):
+        phones = [{"id": k, "name": v["name"], "since": jarvis_sessions.ago(v["added"])} for k, v in REMOTE.phones().items()]
+        return {"on": REMOTE.server is not None, "phones": phones}
 
     def show_metrics(self, snap):
         self.feed.put("metrics", snap=self.public_metrics())
@@ -204,7 +203,10 @@ class Hud(Engine):
                 "hotkey": self.hotkey, "activity": self.activity, "metrics": self.public_metrics(),
                 "wake": {"on": self.wake_enabled, "state": self.wake_state},
                 "switches": {"mute": self.muted, "voice_chat": self.voice_chat_enabled, "overlay": self.overlay_enabled,
-                             "startup": jarvis_v3.startup_enabled(jarvis), "offline": j4.is_offline_mode()},
+                             "startup": jarvis_v3.startup_enabled(jarvis), "offline": j4.is_offline_mode(),
+                             "coach": COACH.on, "session_spoken": self.session_spoken, "remote": REMOTE.server is not None},
+                "look_hotkey": self.look_hotkey, "coach_state": COACH.state, "remote": self.remote_state(),
+                "vision": jarvis.read_settings().get("vision_model") or jarvis_vision.DEFAULT_MODEL,
                 "steam": jarvis.STEAM_PROFILE, "weather": d.get("weather_location", ""),
                 "voice": {"microphone": jarvis.MICROPHONE, "level": float(d.get("wake_sensitivity", 0.55)),
                           "sound": bool(d.get("activation_sound", True))},
@@ -217,7 +219,13 @@ class Hud(Engine):
             return j4.is_offline_mode()
         if name == "startup":
             return self.set_startup(on)
-        {"mute": self.set_mute, "voice_chat": self.set_voice_chat, "overlay": self.set_overlay,
+        if name == "coach":
+            COACH.set(on)
+            return COACH.on
+        if name == "remote":
+            print(f"({REMOTE.turn(on)})")
+            return REMOTE.server is not None
+        {"session_spoken": self.set_session_spoken, "mute": self.set_mute, "voice_chat": self.set_voice_chat, "overlay": self.set_overlay,
          "wake": self.set_wake}[name](on)
         if name == "overlay" and not on:
             self.overlay.hide()
@@ -228,14 +236,6 @@ class Hud(Engine):
             self.accent = name
             jarvis.save_setting("accent", name)
             self.overlay.set_accent(ACCENTS[name])
-
-    def ask(self, text):
-        """Returns False when JARVIS is busy, so the page keeps what you typed."""
-        text = text.strip()
-        if not text or self.busy:
-            return False
-        self.run(lambda: self.command(text))
-        return True
 
 
 class Api:
@@ -255,7 +255,11 @@ class Api:
     def switch(self, name, on): return self._hud.call(self._hud.switch, name, bool(on))
     def accent(self, name): self._hud.call(self._hud.set_accent, name)
     def refresh(self, key): self._hud.call(self._hud.refresh, key)
-    def change_hotkey(self): self._hud.call(self._hud.change_hotkey)
+    def change_hotkey(self, look): self._hud.call(self._hud.change_hotkey, bool(look))
+    def look(self): return self._hud.call(self._hud.look)
+    def save_vision(self, name): return self._hud.call(self._hud.save_vision, str(name))
+    def forget_phone(self, ident): REMOTE.forget(str(ident))
+    def pair(self): return REMOTE.new_pairing() if REMOTE.server else ""
     def save_profile(self, steam, weather): self._hud.call(self._hud.save_profile, steam, weather)
     def save_voice(self, microphone, level, sound):
         return self._hud.call(self._hud.save_voice, microphone, level, sound)

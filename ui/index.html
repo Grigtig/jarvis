@@ -24,6 +24,10 @@
       <p class="note" id="fps-note"></p>
     </section>
     <section id="gauges"></section>
+    <section class="screen" id="screen" hidden>
+      <button type="button" id="screen-open" aria-label="Show the picture he saw, full size"><img id="screen-image" alt="What JARVIS saw"></button>
+      <p class="note" id="screen-note"></p>
+    </section>
     <section class="feeds">
       <div class="tabs" role="tablist" id="feed-tabs"></div>
       <div id="feed" class="feed" tabindex="0"></div>
@@ -41,6 +45,10 @@
       <button class="chip" data-switch="wake" aria-pressed="false"><i></i><span>Hey Jarvis</span></button>
       <button id="mic"><span id="mic-label">Speak</span><kbd id="hotkey"></kbd></button>
       <button class="chip" data-switch="mute" aria-pressed="false"><i></i><span>Mute voice</span></button>
+    </div>
+    <div class="controls second">
+      <button id="look"><span>What should I do?</span><kbd id="look-key"></kbd></button>
+      <button class="chip" data-switch="coach" aria-pressed="false"><i></i><span>Live Coach</span></button>
     </div>
   </section>
 
@@ -68,10 +76,37 @@
     <progress id="ai-bar" max="100" value="0" hidden></progress>
     <p id="ai-progress" class="note"></p>
     <button type="button" class="switch" id="ai-backup" role="switch" aria-checked="false"><span>Use Groq online if Ollama can't answer</span><i></i></button>
-    <p class="note">This sends your question, saved memories and PC status to Groq. Offline mode blocks it.</p>
+    <p class="note">This sends your question, recent conversation, saved memories, game notes and PC status to Groq. Offline mode blocks it.</p>
     <label for="ai-key">Groq key</label>
     <input id="ai-key" type="password" autocomplete="off">
     <div class="row end"><span class="problem" id="ai-problem"></span><button type="button" class="main" id="ai-save">Save</button></div>
+  </section>
+
+  <section data-tab="Gaming">
+    <label for="vision-model">Model that looks at your screen</label>
+    <select id="vision-model"></select>
+    <p class="note" id="vision-note"></p>
+    <div class="row"><button type="button" id="vision-download">Download</button></div>
+    <p class="note" id="vision-progress"></p>
+    <p class="note">Pictures of your screen stay on this PC. They never go to Groq.</p>
+    <label>Look key <b id="look-key-now"></b></label>
+    <div class="row"><button type="button" id="look-change">Change look key</button></div>
+    <p class="note" id="look-help"></p>
+    <button type="button" class="switch" data-switch="coach" role="switch"><span>Live Coach: watch my game and speak up</span><i></i></button>
+    <p class="note" id="coach-note"></p>
+    <button type="button" class="switch" data-switch="session_spoken" role="switch"><span>Read the report aloud when I quit a game</span><i></i></button>
+  </section>
+
+  <section data-tab="Phone">
+    <button type="button" class="switch" data-switch="remote" role="switch"><span>Phone remote</span><i></i></button>
+    <p class="note">Works on your own Wi-Fi only. If Windows asks about the firewall, allow private networks.</p>
+    <div id="pairing" hidden>
+      <div class="row"><button type="button" id="pair-new">Add a phone</button></div>
+      <div id="pair-code" hidden></div>
+      <p class="note" id="pair-note"></p>
+      <label>Paired phones</label>
+      <div id="phones"></div>
+    </div>
   </section>
 
   <section data-tab="Voice">
@@ -109,6 +144,9 @@
   </section>
 </div>
 
+<dialog id="big"><img id="big-image" alt="What JARVIS saw, full size"></dialog>
+
+<script src="third_party/qrcode.js"></script>
 <script src="orb.js"></script>
 <script src="hud.js"></script>
 </body>

@@ -65,7 +65,8 @@ def app(monkeypatch):
                            (jarvis_engine.j4, "start_smart_monitor", lambda *a: None),
                            (jarvis_gui.App, "refresh_all", lambda self: None),
                            (jarvis_gui.App, "setup_tray", lambda self: None),
-                           (jarvis_gui.App, "bind_hotkey", lambda self, c: True)):
+                           (jarvis_gui.App, "bind_hotkey", lambda self, c: True),
+                           (jarvis_gui.App, "bind_look", lambda self, c: True)):
         monkeypatch.setattr(obj, name, new)
     monkeypatch.setattr("sys.stdout", None); monkeypatch.setattr("sys.stderr", None)
     if jarvis.SETTINGS.exists():

@@ -58,7 +58,7 @@ class App(Engine):
         for label, cmd in [("Home", "briefing"), ("News", "news"), ("Deals", "deals"),
                            ("Trending", "trending"), ("Wishlist", "wishlist"), ("My games", "my games"),
                            ("System", "system status"), ("Game coach", "game coach"),
-                           ("Read screen", "read screen"), ("Agent", "agent system check"),
+                           ("Read screen", "look at my screen"), ("Agent", "agent system check"),
                            ("Plugins", "plugin list"), ("Remote", "remote access"),
                            ("Maintenance", "maintenance check"), ("Save replay", "save highlight")]:
             self.flat(side, label, lambda c=cmd: self.send(c), bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)

@@ -1,5 +1,59 @@
-J.A.R.V.I.S 5.0 - NEW INTERFACE
-===============================
+J.A.R.V.I.S 6.0 - SCREEN VISION, COACHING AND PHONE REMOTE
+==========================================================
+
+WHAT CHANGED IN 6.0
+-------------------
+- Screen vision. Press F8, or say "Hey Jarvis, what should I do?" or "look at
+  my screen". He looks at your game window and answers aloud. The panel on the
+  left shows the exact picture he saw; click it to enlarge.
+- Live Coach. Off until you switch it on. He watches by himself and speaks only
+  when it seems worth it. He looks more in fights, less in menus, never more
+  than about a quarter of the time, and backs off if your frame rate drops.
+- Session report when you quit a game you played for 5 minutes or more: time,
+  FPS, temperatures, what slowed it down and what to try. It is remembered.
+- Memory for each game: "my goal is ...", "note ..." while playing, "I'm stuck
+  at ...", then "where was I?" next time. "I finished my goal" ticks it off.
+  "Forget this game" clears it.
+- New phone remote with a QR code, live stats and buttons. Phones stay paired
+  until you remove them.
+- FPS works: the free tool PresentMon is included (tools folder).
+- Fixed: two settings saved at the same moment could erase your settings and
+  memories. A damaged settings file now recovers from a copy.
+- Fixed: plugins were started again every time a setting was read.
+
+UPDATE FROM 5.0: extract to a new folder and run "Start Jarvis.bat". There is
+nothing new to install. Coming from 4.x, run "Install Jarvis.bat" once.
+
+SET UP SCREEN VISION
+1. Open Settings, Gaming and press Download (qwen3-vl:4b-instruct, 3.3 GB).
+2. Start a game and press F8.
+Two models share your graphics memory with the game. If switching between
+talking and looking is slow, pick qwen3-vl:4b-instruct under AI model as well,
+so one model does both.
+A game in exclusive full screen may come out black. JARVIS says so; use
+borderless or windowed instead.
+He can misread small text, health and ammo, or who is friend and enemy. Treat
+his advice as a second opinion. Some online games do not allow coaching help
+during ranked matches, so check your game's rules.
+
+SET UP FPS
+If the FPS panel asks for permission, run "Allow FPS.bat" once and restart your
+PC. It adds your account to the Windows group "Performance Log Users". How to
+undo it is written in tools\allow_fps.ps1.
+
+SET UP THE PHONE
+1. Settings, Phone: switch it on. If Windows asks about the firewall, allow
+   private networks.
+2. Press "Add a phone" and scan the code with the phone's camera.
+The phone must be on the same network. If your PC gets a new address, scan
+again.
+
+WHERE THINGS GO: pictures of your screen stay on this PC and are not saved to
+disk. What he saw is kept as text in memory.sqlite3. If you turn on the Groq
+backup, that text can be sent along with a later question.
+
+THIRD PARTY: PresentMon 2.6.1 by Intel (MIT, tools folder) and QR Code Generator
+by Kazuhiko Arase (MIT, ui\third_party).
 
 WHAT CHANGED IN 5.0
 -------------------
@@ -51,7 +105,6 @@ SET UP THE AI
 If a game stutters while JARVIS answers, try qwen3:4b-instruct (2.5 GB).
 
 LIMITS: speech-to-text and the natural voice still use online services.
-JARVIS cannot look at your screen with the AI yet; that is the next priority.
 Models whose names end in "cloud" run on Ollama's servers and are refused.
 
 WHAT CHANGED IN 4.1
@@ -105,7 +158,7 @@ INSTALL
 2. Run "Install Jarvis.bat".
 3. Run "Start Jarvis.bat" to launch from Python.
 4. Run "Build Jarvis EXE.bat" to build a Windows Jarvis.exe.
-5. Double-click Jarvis.exe. Keep jarvis_settings.json beside the EXE.
+5. Double-click Jarvis.exe. Your settings are kept in %APPDATA%\JARVIS.
 
 Python 3.12 is recommended (3.11 and 3.13 are accepted). The Windows EXE must be built on Windows.
 This development environment cannot compile a native Windows EXE.
@@ -119,14 +172,20 @@ feedback <note>          Save feedback for future tailoring
 system status            CPU/RAM/disk/NVIDIA telemetry and detected game
 what game am i playing   Detect a supported running game
 optimise performance     Get safe performance recommendations
-read screen              Capture screen and locally OCR if configured
+what should i do         Look at the game and advise (also F8)
+look at my screen        Look and describe; add a question if you like
+live coach on/off        Watch the game and speak up when useful
+where was i              Your goal, notes and last look for a game
+session report           The last session again
+my goal is <goal>        Remember a goal for this game
+read screen text         Read text with Tesseract OCR, if installed
 agent gaming setup       Launch the approved Discord + Steam setup
 agent system check       Run system checks
 agent briefing           Get the existing news/deals briefing
 maintenance check        Preview old temporary files; deletes nothing
 confirm clean temp       Delete only files older than seven days in TEMP
-remote access            Start authenticated local-network phone control
-stop remote access       Stop the remote server
+remote access            Switch the phone remote on
+stop remote access       Switch the phone remote off
 save highlight           Save the OBS replay buffer (if OBS is configured)
 lights on / lights off   Send configured MQTT smart-home commands
 plugins                  Show the plugin folder
@@ -145,8 +204,7 @@ FEATURE STATUS / HONEST LIMITS
   unless the Groq backup is on and gets used; then it goes to Groq too.
 - Offline mode: local commands, memory, system checks, launchers and maintenance
   and the Ollama AI still work. Ollama and its model are separate downloads.
-- Screen vision: screenshots stay local. OCR requires Pillow, pytesseract and
-  the separate Tesseract OCR Windows application.
+- Screen vision: a local AI model looks at single pictures, not at video.
 - Performance optimiser: reports CPU/RAM/disk/GPU and safe recommendations.
   It does not overclock, change power plans or kill processes automatically.
 - Game detection: preserves JARVIS 3.0 process telemetry and adds a starter
@@ -154,10 +212,10 @@ FEATURE STATUS / HONEST LIMITS
   jarvis4_core.py.
 - Animated orb: drawn live by the graphics card (WebGL2), with a simpler one
   on PCs that cannot do that.
-- Remote phone control: explicit opt-in, random pairing token, restricted
-  command allow-list. It uses HTTP on your LAN, not encrypted HTTPS. Use only
-  on a trusted private Wi-Fi network, do not port-forward it, and stop it after
-  use. The pairing token is shown in the JARVIS chat window.
+- Phone remote: off until you switch it on. Only paired phones get in, and each
+  request is signed. A phone can use a fixed list of commands; anything else it
+  sends is only a question for the AI. It uses HTTP, not HTTPS, so someone on
+  your Wi-Fi could read the messages. Use it at home and never port-forward it.
 - Plugin system: Python plugins run with your Windows account permissions.
   Only install plugins you trust.
 - Smart home: optional MQTT integration; configure integrations.json yourself.
