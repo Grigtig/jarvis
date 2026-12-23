@@ -1,4 +1,4 @@
-JARVIS 4.2 - GAMING DESKTOP ASSISTANT
+JARVIS 4.2.1 - GAMING DESKTOP ASSISTANT
 
 Read README_JARVIS_4.txt for the full installation guide, commands, feature
 status, optional integrations, and security notes.

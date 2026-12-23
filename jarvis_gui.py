@@ -125,7 +125,7 @@ class App:
 
         def hello():
             jarvis.warm_mic()
-            jarvis.say("Systems online. JARVIS 4.2 is ready.")
+            jarvis.say("Systems online. JARVIS 4.2.1 is ready.")
             issue = jarvis_ai.problem(jarvis.OLLAMA_MODEL)
             print(f"({issue})" if issue else f"(AI: {jarvis.OLLAMA_MODEL}, running on this PC)")
         self.run(hello)
@@ -194,7 +194,7 @@ class App:
         self.dot = tk.Canvas(head, width=22, height=22, bg=BG, highlightthickness=0)
         self.dot.pack(side="left")
         self.dot.create_oval(3, 3, 19, 19, outline=CYAN, width=2, tags="dot")
-        tk.Label(head, text="JARVIS 4.2  /  COMMAND CENTRE", bg=BG, fg=TEXT,
+        tk.Label(head, text="JARVIS 4.2.1  /  COMMAND CENTRE", bg=BG, fg=TEXT,
                  font=("Consolas", 14, "bold")).pack(side="left", padx=8)
         self.avatar = tk.Canvas(head, width=74, height=74, bg=BG, highlightthickness=0)
         self.avatar.pack(side="left", padx=14)
@@ -452,7 +452,7 @@ class App:
                 pystray.MenuItem("Open JARVIS", lambda icon, item: self.root.after(0, self.show_window), default=True),
                 pystray.MenuItem("Listen now", lambda icon, item: self.root.after(0, self.toggle_mic)),
                 pystray.MenuItem("Exit", lambda icon, item: self.root.after(0, self.exit_app)))
-            self.tray_icon = pystray.Icon("JARVIS", image, "JARVIS 4.2", menu)
+            self.tray_icon = pystray.Icon("JARVIS", image, "JARVIS 4.2.1", menu)
             self.tray_icon.run_detached()
         except Exception as e:
             self.tray_icon = None
@@ -641,6 +641,8 @@ class App:
             elif has(name):
                 can = state["facts"].get(jarvis_ai.full_name(name), [])
                 text = "Downloaded. " + ("Can read images." if "vision" in can else "Text only, can't read images.")
+                if name in jarvis_ai.ALWAYS_THINKS:
+                    text += f" Thinks before every answer, so it's slow. {jarvis_ai.ALWAYS_THINKS[name]} answers directly."
             else:
                 text = f"Not downloaded yet. {jarvis_ai.SUGGESTED.get(name, '')}"
             detail.config(text=text)

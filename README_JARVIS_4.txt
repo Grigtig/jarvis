@@ -1,5 +1,11 @@
-J.A.R.V.I.S 4.2 - LOCAL AI WITH OLLAMA
-======================================
+J.A.R.V.I.S 4.2.1 - LOCAL AI WITH OLLAMA
+========================================
+
+WHAT CHANGED IN 4.2.1
+---------------------
+- JARVIS no longer shows or speaks the model's private reasoning.
+- The lighter model is now qwen3:4b-instruct. Plain qwen3:4b reasons before
+  every answer and can't be told not to, so it is slower.
 
 WHAT CHANGED IN 4.2
 -------------------
@@ -21,7 +27,7 @@ SET UP THE AI
 4. Leave qwen3:8b selected, press Download (5.2 GB), then Save.
 5. Ask something. The first answer is slower while the model loads. Ollama
    unloads it after about 5 minutes without questions.
-If a game stutters while JARVIS answers, try qwen3:4b (2.5 GB).
+If a game stutters while JARVIS answers, try qwen3:4b-instruct (2.5 GB).
 
 LIMITS: speech-to-text and the natural voice still use online services.
 JARVIS cannot look at your screen with the AI yet; that is the next priority.

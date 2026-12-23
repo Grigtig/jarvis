@@ -20,10 +20,12 @@ CHAT_TIMEOUT = 180  # the first answer also loads the model into graphics memory
 # Name -> what to tell the user. Download sizes are from ollama.com, December 2026.
 SUGGESTED = {
     "qwen3:8b": "5.2 GB, best for conversation",
-    "qwen3:4b": "2.5 GB, lighter while gaming",
-    "qwen3-vl:4b": "3.3 GB, can read images",
-    "qwen3-vl:8b": "6.2 GB, reads images in more detail",
+    "qwen3:4b-instruct": "2.5 GB, lighter while gaming",
+    "qwen3-vl:4b-instruct": "3.3 GB, can read images",
+    "qwen3-vl:8b-instruct": "6.2 GB, reads images in more detail",
 }
+# These reason before every answer even when told not to -> the version that answers directly.
+ALWAYS_THINKS = {name: f"{name}-instruct" for name in ("qwen3:4b", "qwen3-vl:4b", "qwen3-vl:8b")}
 
 
 class AIError(Exception):
@@ -147,6 +149,12 @@ def check_model(model):
                                   "and press Download.")
 
 
+def spoken(answer):
+    """The answer without the model's reasoning. Some models leave out the opening <think> tag."""
+    answer = re.sub(r"^.*</think>", "", answer or "", flags=re.S)
+    return re.sub(r"<think>.*", "", answer, flags=re.S).strip()
+
+
 def chat(messages, model, images=None):
     """One answer from a local model. `images` are base64 pictures for the last message."""
     check_model(model)
@@ -155,13 +163,19 @@ def chat(messages, model, images=None):
         raise AIError("not_chat", f"{model} can't hold a conversation. Pick another model.")
     if images:
         if "vision" not in can:
-            raise AIError("no_vision", f"{model} can't read images. Pick one that can, such as qwen3-vl:4b.")
+            raise AIError("no_vision", f"{model} can't read images. Pick one that can, such as qwen3-vl:4b-instruct.")
         messages = messages[:-1] + [{**messages[-1], "images": images}]
     body = {"model": model, "messages": messages, "stream": False, "options": {"num_predict": 700}}
     if "thinking" in can:
         body["think"] = False  # answers are spoken, so don't wait for hidden reasoning
-    answer = _call("/api/chat", body, CHAT_TIMEOUT).get("message", {}).get("content", "")
-    answer = re.sub(r"<think>.*?(</think>|$)", "", answer, flags=re.S).strip()
+        body["options"]["num_predict"] = 2048  # room for models that reason anyway
+    reply = _call("/api/chat", body, CHAT_TIMEOUT)
+    raw = reply.get("message", {}).get("content", "")
+    if "thinking" in can and reply.get("done_reason") == "length" and "</think>" not in raw:
+        # Cut off, so this may be unmarked reasoning. With think on, Ollama keeps the two apart.
+        body["think"] = True
+        raw = _call("/api/chat", body, CHAT_TIMEOUT).get("message", {}).get("content", "")
+    answer = spoken(raw)
     if not answer:
         raise AIError("empty", f"{model} gave an empty answer. Please ask again.")
     return answer
@@ -270,7 +284,7 @@ def groq_chat(messages, key, model):
             if not newer or newer == model:
                 raise
             data = _groq("chat/completions", key, {"model": newer, "max_tokens": 700, "messages": messages})
-        answer = (data["choices"][0]["message"].get("content") or "").strip()
+        answer = spoken(data["choices"][0]["message"].get("content"))
     except urllib.error.HTTPError as e:
         reasons = {401: "the Groq key was rejected", 403: "the Groq key was rejected",
                    404: "that Groq model isn't available to your key",

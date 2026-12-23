@@ -60,7 +60,8 @@ def fake(monkeypatch):
                 time.sleep(f.delay)
                 if f.chat_error:
                     return self.reply({"error": f.chat_error}, 500)
-                return self.reply({"message": {"content": f.answer}})
+                said = f.answer(body) if callable(f.answer) else {"message": {"content": f.answer}}
+                return self.reply(said)
             self.send_response(200); self.end_headers()  # /api/pull
             for i, line in enumerate(f.pull):
                 if i == 2:
@@ -120,8 +121,28 @@ def test_question_goes_to_the_local_model_without_thinking(fake):
 def test_leaked_thinking_is_not_spoken(fake):
     fake.answer = "<think>hmm\nlet me see</think>\nHello."
     assert ai.chat(ASK, "qwen3:8b") == "Hello."
+    fake.answer = "Okay, the user asked something.\nLet me think.\n</think>\n\nHello."  # what qwen3:4b sends
+    assert ai.chat(ASK, "qwen3:8b") == "Hello."
+    jarvis.ask_ai("what are you doing")
+    assert jarvis.HISTORY[-1]["content"] == "Hello."
     fake.answer = "<think>never finished"
     assert kind(ai.chat, ASK, "qwen3:8b") == "empty"
+
+
+def test_reasoning_cut_off_before_its_end_mark_is_not_spoken(fake):
+    def answer(body):
+        if body["think"]:
+            return {"message": {"content": "Hello.", "thinking": "hmm"}, "done_reason": "stop"}
+        return {"message": {"content": "Okay, the user"}, "done_reason": "length"}
+    fake.answer = answer
+    assert ai.chat(ASK, "qwen3:8b") == "Hello."
+    fake.answer = lambda body: {"message": {"content": "" if body["think"] else "Okay"}, "done_reason": "length"}
+    assert kind(ai.chat, ASK, "qwen3:8b") == "empty"
+
+
+def test_suggested_models_answer_directly():
+    assert not set(ai.SUGGESTED) & set(ai.ALWAYS_THINKS)
+    assert set(ai.ALWAYS_THINKS.values()) <= set(ai.SUGGESTED)
 
 
 def test_offline_mode_uses_ollama_but_never_groq(fake, monkeypatch):
@@ -249,7 +270,7 @@ def test_real_ollama(monkeypatch):
     monkeypatch.setattr(ai, "OLLAMA_URL", REAL_URL)
     assert ai.problem(name) == "" and not ai.supports_vision(name)
     answer = ai.chat([{"role": "user", "content": "Say hello in five words."}], name)
-    assert answer and "<think>" not in answer
+    assert answer and "think>" not in answer
     ai.DOWNLOAD.start("no-such-model-xyz"); finish(ai.DOWNLOAD)
     assert "no model called" in ai.DOWNLOAD.error
     ai.DOWNLOAD.start(name); finish(ai.DOWNLOAD)
