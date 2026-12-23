@@ -1,15 +1,10 @@
 """JARVIS 4.0 capability layer. Optional integrations fail closed and never run arbitrary shell commands."""
 from __future__ import annotations
-import importlib.util, json, os, platform, random, re, secrets, shutil, socket, sqlite3, subprocess, threading, time, urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib.util, json, os, platform, re, sqlite3, subprocess, threading, time, urllib.parse
 from pathlib import Path
 
 APP = None
 JARVIS = None
-_SERVER = None
-_SERVER_THREAD = None
-_REMOTE_TOKEN = None
-_REMOTE_PORT = 8765
 _MONITOR_THREAD = None
 _STOP = threading.Event()
 _PLUGIN_COMMANDS = []
@@ -27,14 +22,14 @@ PLUGINS_DIR.mkdir(parents=True, exist_ok=True)
 
 def configure(jarvis_module):
     global JARVIS, _OFFLINE_MODE
-    JARVIS = jarvis_module
+    first, JARVIS = JARVIS is None, jarvis_module
     try:
-        settings = json.loads(JARVIS.SETTINGS.read_text())
-        _OFFLINE_MODE = bool(settings.get("offline_mode", False))
+        _OFFLINE_MODE = bool(JARVIS.read_settings().get("offline_mode", False))
     except Exception:
         pass
-    _init_db()
-    load_plugins()
+    if first:  # settings are read every few seconds; plugins must only start once
+        _init_db()
+        load_plugins()
 
 
 def _connect():
@@ -68,7 +63,9 @@ def forget():
     with _connect() as con:
         con.execute("DELETE FROM memories")
         con.execute("DELETE FROM feedback")
-    return "Your local JARVIS memories have been cleared."
+    import jarvis_sessions
+    jarvis_sessions.forget()
+    return "Your local JARVIS memories have been cleared, including your goals, notes and sessions for every game."
 
 
 def add_feedback(note):
@@ -155,9 +152,9 @@ def game_coach(question=""):
     if not game or game == "No recognised game detected":
         game = "your current game (not detected)"
     prompt = f"Give concise, practical coaching for {game}. User request: {question or 'Give me useful settings and beginner tips.'} Mention uncertainty and ask for missing details rather than guessing."
-    if JARVIS and getattr(JARVIS, "API_KEY", ""):
+    if JARVIS and JARVIS.ai_ready():
         return JARVIS.ask_ai(prompt)
-    return (f"I detected {game}. Offline coaching is limited. Connect an AI provider for detailed game-specific advice, or tell me the game and I can use built-in troubleshooting commands.",) * 2
+    return (f"I detected {game}. For detailed advice I need a local AI model: open AI model. Or tell me the game and I can use built-in troubleshooting commands.",) * 2
 
 
 def launch_universal(target):
@@ -263,58 +260,14 @@ def stop_smart_monitor():
     _STOP.set()
 
 
-def _remote_page(token):
-    return f'''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>JARVIS Remote</title><style>body{{background:#08111e;color:#d7f4ff;font:17px Arial;max-width:520px;margin:35px auto;padding:15px}}button,input{{font-size:17px;padding:12px;margin:5px;border-radius:8px}}button{{background:#00c8ef;border:0}}input{{width:95%}}</style><h2>J.A.R.V.I.S Remote</h2><p>Local network control. Only use on a trusted Wi-Fi network.</p><input id="token" type="password" placeholder="Pairing token"><input id="cmd" placeholder="Command (e.g. system status)"><button onclick="send()">Send</button><pre id="out"></pre><script>async function send(){{let r=await fetch('/command',{{method:'POST',headers:{{'Content-Type':'application/json','Authorization':'Bearer '+document.getElementById('token').value}},body:JSON.stringify({{command:document.getElementById('cmd').value}})}});document.getElementById('out').textContent=await r.text()}}</script>'''
-
-
 def start_remote():
-    global _SERVER, _SERVER_THREAD, _REMOTE_TOKEN
-    if _SERVER: return _remote_details()
-    _REMOTE_TOKEN = secrets.token_urlsafe(24)
-    core = __import__(__name__)
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args): pass
-        def _send(self, code, data, typ="application/json"):
-            b = data.encode(); self.send_response(code); self.send_header("Content-Type", typ); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
-        def do_GET(self):
-            if self.path == "/": self._send(200, _remote_page(_REMOTE_TOKEN), "text/html")
-            elif self.path == "/status": self._send(200, json.dumps({"game": current_game(), "metrics": metrics()}))
-            else: self._send(404, "{}")
-        def do_POST(self):
-            if self.path != "/command": return self._send(404, "{}")
-            if self.headers.get("Authorization", "") != "Bearer " + _REMOTE_TOKEN: return self._send(401, '{"error":"unauthorised"}')
-            try: cmd = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0")))) .get("command", "")
-            except Exception: return self._send(400, '{"error":"bad request"}')
-            cmd = str(cmd)[:180].strip()
-            if not re.match(r"^(system status|performance|what game am i playing|my games|news|briefing|open (discord|steam|chrome|spotify|roblox|epic games|xbox app))$", cmd, re.I):
-                return self._send(403, '{"error":"command not allowed from remote control"}')
-            try:
-                result = JARVIS.handle(cmd) if JARVIS else ("JARVIS unavailable", "JARVIS unavailable")
-                self._send(200, json.dumps({"reply": result[0] if result else ""}))
-            except Exception as e: self._send(500, json.dumps({"error": str(e)}))
-    try:
-        _SERVER = ThreadingHTTPServer(("0.0.0.0", _REMOTE_PORT), Handler)
-        _SERVER.daemon_threads = True
-        _SERVER_THREAD = threading.Thread(target=_SERVER.serve_forever, daemon=True); _SERVER_THREAD.start()
-        return _remote_details()
-    except Exception as e:
-        _SERVER = None; _REMOTE_TOKEN = None
-        return f"Remote control could not start: {e}"
-
-
-def _remote_details():
-    try:
-        ip = socket.gethostbyname(socket.gethostname())
-    except Exception: ip = "YOUR-PC-IP"
-    return f"Remote control is running. On your phone, open http://{ip}:{_REMOTE_PORT}. Pairing token: {_REMOTE_TOKEN}. Use only on trusted Wi-Fi; stop remote access when finished."
+    from jarvis_remote import REMOTE
+    return REMOTE.turn(True)
 
 
 def stop_remote():
-    global _SERVER, _REMOTE_TOKEN
-    if _SERVER:
-        _SERVER.shutdown(); _SERVER.server_close(); _SERVER = None
-    _REMOTE_TOKEN = None
-    return "Remote access stopped."
+    from jarvis_remote import REMOTE
+    return REMOTE.turn(False)
 
 
 def obs_highlight():
@@ -399,7 +352,7 @@ def handle_command(c):
     if c in ("system status", "performance", "check my pc", "system check", "pc health"): r = performance_report(); return r, r
     if c in ("what game am i playing", "detect game", "current game"): r = "Currently detected: " + current_game(); return r, r
     if c in ("optimise performance", "optimize performance", "performance tips", "gaming performance"): r = performance_report(); return r, r
-    if c in ("read screen", "what is on my screen", "screen vision"): r = screen_vision(); return r, r
+    if c in ("read screen text", "screen text"): r = screen_vision(); return r, r
     if c in ("screenshot", "take screenshot", "capture screen"): r = screen_vision(); return r, r
     if c.startswith("agent "): r = agent(c[6:]); return r, r
     if c in ("maintenance check", "pc maintenance"): r = maintenance_report(); return r, r
@@ -426,17 +379,15 @@ def set_offline_mode(enabled):
     _OFFLINE_MODE = bool(enabled)
     if JARVIS:
         try:
-            d = json.loads(JARVIS.SETTINGS.read_text()) if JARVIS.SETTINGS.exists() else {}
-            d["offline_mode"] = _OFFLINE_MODE
-            JARVIS.SETTINGS.write_text(json.dumps(d, indent=2))
+            JARVIS.save_setting("offline_mode", _OFFLINE_MODE)
         except Exception: pass
-    return "Offline mode " + ("enabled. Local commands remain available." if enabled else "disabled. Cloud AI can be used when configured.")
+    return "Offline mode " + ("enabled. The AI on this PC still works; the Groq backup is off." if enabled else "disabled.")
 
-def local_fallback(text):
-    """Offline assistant fallback for common requests; no cloud call required."""
+def local_fallback(text, problem):
+    """Answers simple requests without an AI, else says why the AI could not."""
     c = text.lower().strip()
     if any(k in c for k in ("system status", "performance", "check my pc")): return performance_report()
     if "game" in c and any(k in c for k in ("playing", "detect", "current")): return "Currently detected: " + current_game()
     if "remember" in c: return "Say 'remember' followed by the fact you want saved."
-    if "help" in c: return "Offline mode supports PC status, game detection, screenshots, local memory, maintenance checks and approved app launching. Cloud AI needs an internet connection and API key."
-    return "I'm in offline mode. Local PC commands still work; cloud AI answers need an internet connection and a configured API key."
+    if "help" in c: return "Without the AI I still do PC status, game detection, screenshots, local memory, maintenance checks and opening apps. " + problem
+    return problem

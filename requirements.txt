@@ -5,8 +5,9 @@ pygame
 psutil
 pystray
 Pillow
+pywebview==6.2.1
 sounddevice
-openwakeword
+openwakeword==0.6.0
 onnxruntime
 pyinstaller
 pytesseract

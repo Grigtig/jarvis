@@ -1,5 +1,185 @@
-J.A.R.V.I.S 4.0 - COMPATIBILITY UPGRADE
-======================================
+J.A.R.V.I.S 7.0 - AN INSTALLED APP THAT UPDATES ITSELF
+======================================================
+
+INSTALL
+-------
+1. Close any older JARVIS (Exit in its tray icon).
+2. Run JARVIS-Setup-7.0.exe from
+   https://github.com/Grigtig/jarvis-downloads/releases/latest
+   If Windows says "Windows protected your PC", press More info, then Run anyway.
+   It says that about any new program without a paid signing certificate.
+3. Open JARVIS from the Start menu or the desktop.
+Python is not needed. Settings and memories from older versions are used as they
+are, from %APPDATA%\JARVIS. The old folders can be deleted.
+Ollama and its models are separate. If they already work, leave them.
+
+UPDATE
+------
+JARVIS looks for a newer version when he starts, and when you press "Check for
+updates" in Settings, Updates. He shows what's new and waits for you to press
+"Update and reopen". He never updates while a game runs.
+- The download must match the checksum on the downloads page, or it is deleted.
+- If the new version won't open its window, JARVIS reinstalls the version you
+  had and tells you why.
+- Offline mode switches off the check at start.
+What happened is written to %LOCALAPPDATA%\JARVIS\updates\update.log.
+
+UNINSTALL: Windows Settings, Apps, JARVIS. Settings and memories stay in
+%APPDATA%\JARVIS; delete that folder too if you don't want them.
+
+ALSO NEW IN 7.0
+- The FPS permission is a button: Settings, Gaming, Allow FPS.
+- Opening JARVIS twice shows the one that is already running.
+
+BUILD IT YOURSELF
+-----------------
+GitHub builds and tests every change on a Windows machine
+(.github/workflows/windows.yml). To do it on your own PC: run "Install
+Jarvis.bat", then "Build Jarvis EXE.bat". That makes dist\JARVIS\Jarvis.exe,
+and the installer too if Inno Setup 6 is installed. The version number is in
+version.txt.
+
+WHAT CHANGED IN 6.0
+-------------------
+- Screen vision. Press F8, or say "Hey Jarvis, what should I do?" or "look at
+  my screen". He looks at your game window and answers aloud. The panel on the
+  left shows the exact picture he saw; click it to enlarge.
+- Live Coach. Off until you switch it on. He watches by himself and speaks only
+  when it seems worth it. He looks more in fights, less in menus, never more
+  than about a quarter of the time, and backs off if your frame rate drops.
+- Session report when you quit a game you played for 5 minutes or more: time,
+  FPS, temperatures, what slowed it down and what to try. It is remembered.
+- Memory for each game: "my goal is ...", "note ..." while playing, "I'm stuck
+  at ...", then "where was I?" next time. "I finished my goal" ticks it off.
+  "Forget this game" clears it.
+- New phone remote with a QR code, live stats and buttons. Phones stay paired
+  until you remove them.
+- FPS works: the free tool PresentMon is included (tools folder).
+- Fixed: two settings saved at the same moment could erase your settings and
+  memories. A damaged settings file now recovers from a copy.
+- Fixed: plugins were started again every time a setting was read.
+
+SET UP SCREEN VISION
+1. Open Settings, Gaming and press Download (qwen3-vl:4b-instruct, 3.3 GB).
+2. Start a game and press F8.
+Two models share your graphics memory with the game. If switching between
+talking and looking is slow, pick qwen3-vl:4b-instruct under AI model as well,
+so one model does both.
+A game in exclusive full screen may come out black. JARVIS says so; use
+borderless or windowed instead.
+He can misread small text, health and ammo, or who is friend and enemy. Treat
+his advice as a second opinion. Some online games do not allow coaching help
+during ranked matches, so check your game's rules.
+
+SET UP FPS
+If the FPS panel asks for permission, press Allow FPS in Settings, Gaming and
+restart your PC. It adds your account to the Windows group "Performance Log Users". How to
+undo it is written in tools\allow_fps.ps1.
+
+SET UP THE PHONE
+1. Settings, Phone: switch it on. If Windows asks about the firewall, allow
+   private networks.
+2. Press "Add a phone" and scan the code with the phone's camera.
+The phone must be on the same network. If your PC gets a new address, scan
+again.
+
+WHERE THINGS GO: pictures of your screen stay on this PC and are not saved to
+disk. What he saw is kept as text in memory.sqlite3. If you turn on the Groq
+backup, that text can be sent along with a later question.
+
+THIRD PARTY: PresentMon 2.6.1 by Intel (MIT, tools folder) and QR Code Generator
+by Kazuhiko Arase (MIT, ui\third_party).
+
+WHAT CHANGED IN 5.0
+-------------------
+- A completely new window built around a live neural orb. It drifts when idle,
+  ripples with your voice, turns into two rings while a command runs, folds
+  while the AI thinks, moves with JARVIS's voice and glitches on an error.
+- CPU, GPU, memory, temperature and FPS on the left, conversation on the right.
+- The old sidebar buttons are in the menus at the top. Everything else is
+  under Settings: AI model, Voice, Controls and Look (six colours).
+- The in-game overlay has the same look and colour.
+- The orb pauses while a game is running and JARVIS is not in front, so it
+  does not take graphics power from the game.
+- The window uses Microsoft Edge WebView2, which is part of Windows 11 and most
+  Windows 10 PCs. If it is missing, JARVIS opens the old window and says why.
+- To use the old window: "Start Jarvis (old window).bat".
+
+UPDATE FROM 4.x: extract to a new folder and run "Install Jarvis.bat" once,
+because the new window needs one more package. Your settings carry over.
+
+The orb is adapted from Open Ultron by Nitish, Apache License 2.0. The licence
+is in ui\third_party. The fonts are under the SIL Open Font License, in ui\fonts.
+
+WHAT CHANGED IN 4.2.1
+---------------------
+- JARVIS no longer shows or speaks the model's private reasoning.
+- The lighter model is now qwen3:4b-instruct. Plain qwen3:4b reasons before
+  every answer and can't be told not to, so it is slower.
+
+WHAT CHANGED IN 4.2
+-------------------
+- JARVIS's answers now come from Ollama, on this PC. Groq is an optional
+  backup and stays off until you tick it.
+- New "AI model" button: pick, download or change models, start Ollama, see
+  whether a model can read images, and set the Groq backup.
+- Offline mode keeps the local AI and blocks the Groq backup.
+- Clear messages when Ollama is missing, stopped, still downloading, out of
+  memory or too slow.
+- The installer stops and names the problem if a package fails. It needs
+  64-bit Python 3.11, 3.12 or 3.13.
+
+SET UP THE AI
+-------------
+1. Extract the whole ZIP to a new folder and run "Install Jarvis.bat".
+2. Install Ollama from https://ollama.com/download/windows
+3. Run "Start Jarvis.bat" and open Settings, AI model.
+4. Leave qwen3:8b selected, press Download (5.2 GB), then Save.
+5. Ask something. The first answer is slower while the model loads. Ollama
+   unloads it after about 5 minutes without questions.
+If a game stutters while JARVIS answers, try qwen3:4b-instruct (2.5 GB).
+
+LIMITS: speech-to-text and the natural voice still use online services.
+Models whose names end in "cloud" run on Ollama's servers and are refused.
+
+WHAT CHANGED IN 4.1
+-------------------
+- "Hey Jarvis" can now start. Its model files were never installed; they are
+  now in the models folder and are packed into the EXE. Detection is local.
+- It keeps listening after each command, and recovers if the microphone is
+  unplugged or busy.
+- It ignores audio while JARVIS talks or records, so he cannot wake himself.
+- The hotkey and "Hey Jarvis" both work at once. Either one used while JARVIS
+  is busy is remembered. The hotkey also cuts a spoken reply short.
+- Holding the hotkey down no longer starts and then cancels listening.
+- Voice chat no longer switches the wake word off.
+- Listening stops by itself if you say nothing (8 seconds after "Hey Jarvis",
+  15 after the hotkey). Voice chat waits until you cancel.
+- The sidebar is slimmer, so every switch stays visible in a small window.
+- New Voice button: microphone, trigger level and activation sound.
+- "Hey Jarvis" is switched on once when you first run 4.1. Untick it to turn
+  it off; it then stays off.
+
+FIRST RUN OF 4.1
+----------------
+1. Extract the whole ZIP to a new folder and run "Install Jarvis.bat".
+2. Run "Check Voice.bat". Every line should say [OK].
+3. Run "Start Jarvis.bat". the dot beside "Hey Jarvis" should be
+   lit. A red dot means it failed; the full reason is in the conversation.
+4. Say "Hey Jarvis", wait for the two tones, then speak.
+5. If he misses you, lower the trigger level under Settings, Voice. If he wakes by
+   mistake, raise it.
+6. When that works, run "Build Jarvis EXE.bat", then "Check Voice.bat" again.
+
+LIMITS: turning your command into text still uses Google's online service, so
+it needs the internet. If a game runs as administrator, Windows may hide key
+presses from JARVIS unless JARVIS also runs as administrator.
+The "Hey Jarvis" model is licensed for non-commercial use only.
+
+TESTS (optional): python -m pip install pytest, then python -m pytest tests
+
+ABOUT 4.0
+---------
 
 This package upgrades the previous JARVIS 3.0 project (jarvis.py, jarvis_v3.py,
 jarvis_gui.py). It preserves the 3.0 wake word, voice-chat mode, global hotkey,
@@ -7,16 +187,10 @@ Windows startup, system-tray controls, routines, weather/news briefing, Steam
 features, dashboard telemetry, game detection and in-game overlay. New 4.0
 capabilities live in jarvis4_core.py so optional integrations stay isolated.
 
-INSTALL
--------
-1. Extract this folder to a permanent location, e.g. C:\JARVIS.
-2. Run "Install Jarvis.bat".
-3. Run "Start Jarvis.bat" to launch from Python.
-4. Run "Build Jarvis EXE.bat" to build a Windows Jarvis.exe.
-5. Double-click Jarvis.exe. Keep jarvis_settings.json beside the EXE.
-
-Python 3.11 or 3.12 is recommended. The Windows EXE must be built on Windows.
-This development environment cannot compile a native Windows EXE.
+RUN WITH PYTHON
+---------------
+For changing the code. Run "Install Jarvis.bat", then "Start Jarvis.bat".
+Python 3.12 is recommended (3.11 and 3.13 are accepted).
 
 NEW COMMANDS
 ------------
@@ -27,20 +201,26 @@ feedback <note>          Save feedback for future tailoring
 system status            CPU/RAM/disk/NVIDIA telemetry and detected game
 what game am i playing   Detect a supported running game
 optimise performance     Get safe performance recommendations
-read screen              Capture screen and locally OCR if configured
+what should i do         Look at the game and advise (also F8)
+look at my screen        Look and describe; add a question if you like
+live coach on/off        Watch the game and speak up when useful
+where was i              Your goal, notes and last look for a game
+session report           The last session again
+my goal is <goal>        Remember a goal for this game
+read screen text         Read text with Tesseract OCR, if installed
 agent gaming setup       Launch the approved Discord + Steam setup
 agent system check       Run system checks
 agent briefing           Get the existing news/deals briefing
 maintenance check        Preview old temporary files; deletes nothing
 confirm clean temp       Delete only files older than seven days in TEMP
-remote access            Start authenticated local-network phone control
-stop remote access       Stop the remote server
+remote access            Switch the phone remote on
+stop remote access       Switch the phone remote off
 save highlight           Save the OBS replay buffer (if OBS is configured)
 lights on / lights off   Send configured MQTT smart-home commands
 plugins                  Show the plugin folder
 plugin hello             Sample plugin command (after installing sample)
 game coach <question>    Game-aware advice using the configured AI
-offline mode on/off      Disable/enable cloud AI calls
+offline mode on/off      Block/allow the Groq backup
 open epic games          Launch Epic Games
 open xbox app            Launch Xbox app (if installed)
 open roblox              Launch Roblox URI
@@ -49,22 +229,22 @@ FEATURE STATUS / HONEST LIMITS
 ------------------------------
 - Long-term memory: SQLite on this PC. It saves facts only when you say
   "remember ..."; feedback can be stored with "feedback ...".
-- Better brain: saved memory is supplied as context to Groq. It remains local.
+- Better brain: saved memory is given to the AI as context. It stays on this PC
+  unless the Groq backup is on and gets used; then it goes to Groq too.
 - Offline mode: local commands, memory, system checks, launchers and maintenance
-  still work. This is NOT a bundled offline large language model.
-- Screen vision: screenshots stay local. OCR requires Pillow, pytesseract and
-  the separate Tesseract OCR Windows application.
+  and the Ollama AI still work. Ollama and its model are separate downloads.
+- Screen vision: a local AI model looks at single pictures, not at video.
 - Performance optimiser: reports CPU/RAM/disk/GPU and safe recommendations.
   It does not overclock, change power plans or kill processes automatically.
 - Game detection: preserves JARVIS 3.0 process telemetry and adds a starter
   process list in JARVIS 4.0; unknown games may need a mapping added to
   jarvis4_core.py.
-- Animated avatar: lightweight animated holographic orb (2.5D-style Tk UI),
-  not a full 3D character model.
-- Remote phone control: explicit opt-in, random pairing token, restricted
-  command allow-list. It uses HTTP on your LAN, not encrypted HTTPS. Use only
-  on a trusted private Wi-Fi network, do not port-forward it, and stop it after
-  use. The pairing token is shown in the JARVIS chat window.
+- Animated orb: drawn live by the graphics card (WebGL2), with a simpler one
+  on PCs that cannot do that.
+- Phone remote: off until you switch it on. Only paired phones get in, and each
+  request is signed. A phone can use a fixed list of commands; anything else it
+  sends is only a question for the AI. It uses HTTP, not HTTPS, so someone on
+  your Wi-Fi could read the messages. Use it at home and never port-forward it.
 - Plugin system: Python plugins run with your Windows account permissions.
   Only install plugins you trust.
 - Smart home: optional MQTT integration; configure integrations.json yourself.
@@ -100,7 +280,7 @@ SECURITY
 The uploaded project's original settings contained API credentials. Those
 credentials have intentionally NOT been copied into this package. Revoke the
 exposed old keys with their providers and create a new Groq key. Enter the new
-key in JARVIS Settings. Do not put API keys in a shared ZIP or source file.
+key under Settings, AI model. Do not put API keys in a shared ZIP or source file.
 
 JARVIS data is stored in:
   %APPDATA%\JARVIS\memory.sqlite3
@@ -109,6 +289,3 @@ JARVIS data is stored in:
 
 
 BUILD FIX (ICON)
-The EXE builder now checks for Jarvis.ico using the package folder path. If the icon is missing, it continues and builds with the default Windows icon instead of failing. Keep Jarvis.ico beside Build Jarvis EXE.bat for the custom icon.
-
-BUILD FIX NOTE: The EXE builder now passes the icon only once. If Jarvis.ico is absent, it builds using the default Windows icon. Extract the entire ZIP to a normal writable folder before running Build Jarvis EXE.bat.

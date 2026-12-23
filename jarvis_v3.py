@@ -4,8 +4,12 @@ Optional integrations fail closed and never execute arbitrary shell commands.
 from __future__ import annotations
 
 import csv
+import io
 import json
+import math
 import os
+import platform
+import queue
 import re
 import shutil
 import subprocess
@@ -14,6 +18,8 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import wave
+from collections import deque
 from pathlib import Path
 
 try:
@@ -30,8 +36,10 @@ _MONITOR_STOP = threading.Event()
 _MONITOR_THREAD = None
 _PRESENTMON_PROC = None
 _PRESENTMON_GAME = None
-_PRESENTMON_FILE = None
 _PRESENTMON_ERROR = None
+_PRESENTMON_RETRY = 0
+_FRAMES = None
+FPS_PERMISSION = "FPS needs a one-time permission: Settings, Gaming, Allow FPS"
 
 KNOWN_GAME_PROCESSES = {
     "robloxplayerbeta.exe": "Roblox",
@@ -95,7 +103,7 @@ def detect_game(jv=None):
         pass
     ignored = {"steam.exe", "steamwebhelper.exe", "explorer.exe", "discord.exe", "chrome.exe",
                "msedge.exe", "opera.exe", "spotify.exe", "searchhost.exe", "taskmgr.exe",
-               "python.exe", "jarvis.exe", "dwm.exe", "nvcontainer.exe"}
+               "python.exe", "jarvis.exe", "wallpaper32.exe", "wallpaper64.exe", "dwm.exe", "nvcontainer.exe"}
     for proc in psutil.process_iter(["name", "exe", "memory_info"]):
         try:
             name = (proc.info.get("name") or "").strip()
@@ -147,29 +155,69 @@ def gpu_metrics():
         return {}
 
 
+def allow_fps():
+    """Asks Windows to let this account measure frame rates. Windows shows its own permission window."""
+    if OS != "nt":
+        return "This is only needed on Windows."
+    import ctypes
+    script = Path(getattr(sys, "_MEIPASS", None) or Path(__file__).resolve().parent) / "tools" / "allow_fps.ps1"
+    account = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}"
+    code = ctypes.windll.shell32.ShellExecuteW(None, "runas", "powershell.exe",
+                                               f'-NoProfile -ExecutionPolicy Bypass -File "{script}" "{account}"', None, 1)
+    return ("Follow the blue window, then restart your PC to see FPS." if code > 32 else
+            "Nothing was changed, because the permission was not given.")
+
+
 def _presentmon_exe(jv=None):
-    candidates = []
-    if jv:
-        try:
-            custom = jv.load_settings().get("presentmon_path")
-            if custom:
-                candidates.append(Path(custom))
-        except Exception:
-            pass
+    here = Path(getattr(sys, "_MEIPASS", None) or Path(__file__).resolve().parent)
+    candidates = [here / "tools" / "PresentMon.exe", here / "PresentMon.exe"]
+    if jv and _settings(jv).get("presentmon_path"):
+        candidates.insert(0, Path(_settings(jv)["presentmon_path"]))
     if getattr(sys, "frozen", False):
         candidates.append(Path(sys.executable).resolve().parent / "PresentMon.exe")
-    candidates.append(Path(__file__).resolve().parent / "PresentMon.exe")
     found = shutil.which("PresentMon.exe") or shutil.which("PresentMon")
     if found:
         candidates.append(Path(found))
-    for path in candidates:
-        if path.is_file():
-            return str(path)
-    return None
+    return next((str(path) for path in candidates if path.is_file()), None)
+
+
+class FrameReader:
+    """Turns PresentMon's live CSV lines into frames per second over the last two seconds."""
+
+    def __init__(self):
+        self.lock, self.header, self.frames = threading.Lock(), None, deque(maxlen=2000)
+
+    def line(self, text):
+        cells = [c.strip() for c in text.strip().split(",")]
+        if self.header is None:
+            low = [c.lower() for c in cells]
+            key = next((k for k in ("msbetweenpresents", "frametime") if k in low), None)
+            if key:
+                self.header = low.index(key), low.index("swapchainaddress") if "swapchainaddress" in low else None
+            return
+        ms, chain = self.header
+        try:
+            value = float(cells[ms])
+        except (ValueError, IndexError):
+            return
+        if 0.1 <= value <= 2000:
+            with self.lock:
+                self.frames.append((time.monotonic(), cells[chain] if chain is not None else "", value))
+
+    def fps(self):
+        with self.lock:
+            now = time.monotonic()
+            recent = [f for f in self.frames if now - f[0] < 2.5]
+        if not recent:
+            return None
+        chains = [f[1] for f in recent]  # a launcher or overlay in the same program draws its own frames
+        main = max(set(chains), key=chains.count)
+        times = [f[2] for f in recent if f[1] == main]
+        return round(1000 * len(times) / sum(times))
 
 
 def _stop_presentmon():
-    global _PRESENTMON_PROC, _PRESENTMON_GAME, _PRESENTMON_FILE
+    global _PRESENTMON_PROC, _PRESENTMON_GAME, _FRAMES
     if _PRESENTMON_PROC and _PRESENTMON_PROC.poll() is None:
         try:
             _PRESENTMON_PROC.terminate()
@@ -179,77 +227,53 @@ def _stop_presentmon():
                 _PRESENTMON_PROC.kill()
             except Exception:
                 pass
-    _PRESENTMON_PROC = None
-    _PRESENTMON_GAME = None
-    _PRESENTMON_FILE = None
+    _PRESENTMON_PROC = _PRESENTMON_GAME = _FRAMES = None
 
 
 def _start_presentmon(game_exe, jv=None):
-    global _PRESENTMON_PROC, _PRESENTMON_GAME, _PRESENTMON_FILE, _PRESENTMON_ERROR
+    global _PRESENTMON_PROC, _PRESENTMON_GAME, _PRESENTMON_ERROR, _PRESENTMON_RETRY, _FRAMES
     if os.name != "nt" or not game_exe:
         return
     if _PRESENTMON_PROC and _PRESENTMON_PROC.poll() is None and _PRESENTMON_GAME == game_exe:
         return
+    if _PRESENTMON_GAME == game_exe and time.monotonic() < _PRESENTMON_RETRY:
+        return  # it just failed for this game; don't start it again every two seconds
     _stop_presentmon()
+    _PRESENTMON_GAME, _PRESENTMON_RETRY = game_exe, time.monotonic() + 60
     exe = _presentmon_exe(jv)
     if not exe:
-        _PRESENTMON_ERROR = "PresentMon.exe not found"
+        _PRESENTMON_ERROR = "The tools folder is missing, so FPS can't be measured"
         return
     try:
-        data_dir = Path(os.environ.get("APPDATA", str(Path.home()))) / "JARVIS" / "telemetry"
-        data_dir.mkdir(parents=True, exist_ok=True)
-        output = data_dir / "presentmon-live.csv"
-        try:
-            output.unlink(missing_ok=True)
-        except Exception:
-            pass
-        _PRESENTMON_PROC = subprocess.Popen(
-            [exe, "--process_name", game_exe, "--output_file", str(output),
-             "--no_console_stats", "--v2_metrics", "--terminate_on_proc_exit"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=_hidden_flags())
-        _PRESENTMON_GAME, _PRESENTMON_FILE = game_exe, output
-        _PRESENTMON_ERROR = None
+        # A stopped PresentMon leaves its Windows trace running, so the next one has to take it over.
+        proc = subprocess.Popen(
+            [exe, "--process_name", game_exe, "--output_stdout", "--no_console_stats", "--session_name", "JARVIS",
+             "--stop_existing_session", "--terminate_on_proc_exit"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", creationflags=_hidden_flags())
     except Exception as e:
-        _PRESENTMON_ERROR = str(e)
-        _PRESENTMON_PROC = None
+        _PRESENTMON_ERROR = f"FPS can't be measured: {e}"
+        return
+    _PRESENTMON_PROC, _FRAMES, _PRESENTMON_ERROR = proc, FrameReader(), None
+    threading.Thread(target=_read_frames, args=(proc, _FRAMES), daemon=True).start()
+    threading.Thread(target=_read_problem, args=(proc,), daemon=True).start()
 
 
-def _read_presentmon_fps():
-    if not _PRESENTMON_FILE or not _PRESENTMON_FILE.exists():
-        return None
-    try:
-        with _PRESENTMON_FILE.open("rb") as f:
-            header = f.readline().decode("utf-8-sig", "replace").strip()
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(max(0, size - 1_500_000))
-            tail = f.read().decode("utf-8-sig", "replace")
-        lines = tail.splitlines()
-        if len(lines) > 1 and not lines[0].startswith(header.split(",")[0]):
-            lines = lines[1:]
-        text = header + "\n" + "\n".join(lines[-300:])
-        rows = list(csv.DictReader(text.splitlines()))
-        if not rows:
-            return None
-        keys = list(rows[-1].keys())
-        key = next((k for k in keys if k and k.strip().lower() in
-                    ("msbetweenpresents", "msbetweendisplaychange", "msbetweenpresent")), None)
-        if not key:
-            return None
-        vals = []
-        for row in rows[-120:]:
-            try:
-                value = float(row.get(key, ""))
-                if 0.1 <= value <= 1000:
-                    vals.append(value)
-            except Exception:
-                pass
-        if not vals:
-            return None
-        return round(1000.0 / (sum(vals) / len(vals)))
-    except Exception:
-        return None
+def _read_frames(proc, frames):
+    for line in proc.stdout:
+        frames.line(line)
+
+
+def _read_problem(proc):
+    global _PRESENTMON_ERROR
+    text = proc.stderr.read().strip()
+    if proc is _PRESENTMON_PROC and proc.wait() != 0:
+        denied = "denied" in text.lower() or "performance log" in text.lower()
+        _PRESENTMON_ERROR = FPS_PERMISSION if denied else "FPS can't be measured: " + (text.splitlines() or ["PresentMon stopped"])[0][:120]
+
+
+def fps_problem():
+    """Why FPS can't be measured, or ""."""
+    return _PRESENTMON_ERROR or ""
 
 
 def metrics_snapshot(jv=None):
@@ -266,13 +290,14 @@ def metrics_snapshot(jv=None):
     out["game_exe"] = game["exe"] if game else None
     if game:
         _start_presentmon(game["exe"], jv)
-        out["fps"] = _read_presentmon_fps()
-        out["fps_note"] = "PresentMon active" if out["fps"] is not None else "Waiting for frame data"
+        frames = _FRAMES
+        out["fps"] = frames.fps() if frames else None
+        out["fps_note"] = "" if out["fps"] is not None else "Measuring..."
     else:
         _stop_presentmon()
         out["fps"] = None
         out["fps_note"] = "Launch a game to measure FPS"
-    if _PRESENTMON_ERROR:
+    if game and _PRESENTMON_ERROR:
         out["fps_note"] = _PRESENTMON_ERROR
     with _METRICS_LOCK:
         _METRICS.update(out)
@@ -301,11 +326,18 @@ def start_monitor(jv=None, callback=None, interval=2.0):
 
 def stop_monitor():
     _MONITOR_STOP.set()
+    _stop_presentmon()
 
 
 def current_game():
     with _METRICS_LOCK:
         return _METRICS.get("game")
+
+
+def latest():
+    """The newest readings of the PC monitor."""
+    with _METRICS_LOCK:
+        return dict(_METRICS)
 
 
 def dashboard_text():
@@ -519,62 +551,214 @@ def set_startup(enabled, executable=None):
     return True, "Windows startup updated."
 
 
+def model_dir():
+    """Folder with the bundled wake-word models (works from source and inside the EXE)."""
+    base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base, "models")
+
+
+def load_wake_model():
+    """Loads the bundled "Hey Jarvis" model. openwakeword itself installs without any models."""
+    folder = model_dir()
+    paths = [os.path.join(folder, n) for n in
+             ("hey_jarvis_v0.1.onnx", "melspectrogram.onnx", "embedding_model.onnx")]
+    missing = [os.path.basename(x) for x in paths if not os.path.isfile(x)]
+    if missing:
+        raise RuntimeError(f"model files missing from {folder}: {', '.join(missing)}")
+    from openwakeword.model import Model
+    return Model(wakeword_models=[paths[0]], melspec_model_path=paths[1],
+                 embedding_model_path=paths[2], inference_framework="onnx")
+
+
+def list_microphones():
+    """Names of the input devices on the default audio system (the one speech recognition uses too)."""
+    import sounddevice as sd
+    api = sd.query_hostapis(sd.default.hostapi)
+    names = []
+    for index in api["devices"]:
+        dev = sd.query_devices(index)
+        if dev["max_input_channels"] > 0 and dev["name"] not in names:
+            names.append(dev["name"])
+    return names
+
+
+def find_microphone(name):
+    """sounddevice index for a saved microphone name, or None for the Windows default."""
+    if not name:
+        return None
+    import sounddevice as sd
+    for index in sd.query_hostapis(sd.default.hostapi)["devices"]:
+        dev = sd.query_devices(index)
+        if dev["name"] == name and dev["max_input_channels"] > 0:
+            return index
+    return None
+
+
 class WakeWordListener:
-    """Optional local openWakeWord detector. Requires openwakeword + sounddevice."""
-    def __init__(self, on_wake, on_status=None, threshold=0.55):
+    """Local "Hey Jarvis" detector (openWakeWord). Runs until stop(), also after a detection.
+
+    is_muted() is checked on every 80 ms of audio. While it is true (JARVIS is talking, or a
+    command is being recorded) audio is thrown away, so JARVIS cannot wake himself.
+    """
+    BLOCK = 1280          # 80 ms at 16 kHz
+    MUTE_TAIL = 0.5       # keep ignoring audio this long after JARVIS stops talking
+    COOLDOWN = 1.5        # one "Hey Jarvis" must not trigger twice
+    SILENT_STREAM = 3.0   # no audio at all for this long means the microphone went away
+
+    def __init__(self, on_wake, on_status=None, threshold=0.55, microphone="", is_muted=None):
         self.on_wake = on_wake
-        self.on_status = on_status or (lambda _s: None)
+        self.on_status = on_status or (lambda _state, _message: None)
         self.threshold = threshold
+        self.microphone = microphone
+        self.is_muted = is_muted or (lambda: False)
+        self.retry_delay = 3.0
         self._stop = threading.Event()
         self._thread = None
-        self._stream = None
         self.available = False
 
     def start(self):
         if self._thread and self._thread.is_alive():
             return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="JarvisWakeWord", daemon=True)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, args=(self._stop,), name="JarvisWakeWord", daemon=True)
         self._thread.start()
 
     def stop(self):
         self._stop.set()
-        try:
-            if self._stream:
-                self._stream.stop(); self._stream.close()
-        except Exception:
-            pass
-        self._stream = None
 
-    def _run(self):
+    def _status(self, stop, state, message):
+        if not stop.is_set():  # a stopped listener must not overwrite its replacement's status
+            self.on_status(state, message)
+
+    def _run(self, stop):
+        self._status(stop, "starting", "Wake word starting...")
         try:
-            import numpy as np
-            import sounddevice as sd
-            from openwakeword.model import Model
-            model = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
-            self.available = True
-            self.on_status("Wake word active: say Hey Jarvis")
-            block = 1280  # 80 ms at 16 kHz
-            while not self._stop.is_set():
-                try:
-                    with sd.InputStream(samplerate=16000, channels=1, dtype="int16", blocksize=block) as stream:
-                        self._stream = stream
-                        while not self._stop.is_set():
-                            audio, overflow = stream.read(block)
-                            if overflow:
-                                continue
-                            pred = model.predict(np.squeeze(audio))
-                            score = max((float(v) for v in pred.values()), default=0.0)
-                            if score >= self.threshold:
-                                model.reset()
-                                self.on_status("Wake word detected")
-                                self.on_wake()
-                                # The GUI stops this listener while speech recognition uses the mic.
-                                while not self._stop.wait(0.2):
-                                    break
-                                return
-                except Exception as e:
-                    self.on_status(f"Wake word unavailable: {e}")
-                    return
+            model = load_wake_model()
+            import sounddevice  # noqa: F401
         except Exception as e:
-            self.on_status(f"Wake word unavailable. Install optional voice components: {e}")
+            self._status(stop, "error", f"Wake word could not start: {e}")
+            return
+        while not stop.is_set():
+            try:
+                self._listen(stop, model)
+            except Exception as e:
+                self.available = False
+                self._status(stop, "error", f"Wake word microphone problem: {e}. Trying again.")
+                stop.wait(self.retry_delay)
+        self.available = False
+
+    def _listen(self, stop, model):
+        import numpy as np
+        import sounddevice as sd
+        device = find_microphone(self.microphone)
+        blocks = queue.Queue(maxsize=50)
+
+        def callback(indata, _frames, _time, _status):
+            try:
+                blocks.put_nowait(indata.copy())
+            except queue.Full:
+                pass
+
+        with sd.InputStream(samplerate=16000, channels=1, dtype="int16", blocksize=self.BLOCK,
+                            device=device, callback=callback):
+            note = ""
+            if self.microphone and device is None:
+                note = f" ('{self.microphone}' was not found, using the Windows default microphone)"
+            self.available = True
+            self._status(stop, "ready", "Wake word ready: say Hey Jarvis" + note)
+            model.reset()
+            quiet_until = 0.0
+            was_muted = False
+            while not stop.is_set():
+                try:
+                    audio = blocks.get(timeout=self.SILENT_STREAM)
+                except queue.Empty:
+                    raise RuntimeError("no sound is arriving from the microphone")
+                now = time.monotonic()
+                if self.is_muted():
+                    was_muted = True
+                    quiet_until = now + self.MUTE_TAIL
+                    continue
+                if now < quiet_until:
+                    continue
+                if was_muted:
+                    model.reset()
+                    was_muted = False
+                scores = model.predict(np.squeeze(audio))
+                if max((float(v) for v in scores.values()), default=0.0) >= self.threshold:
+                    model.reset()
+                    quiet_until = now + self.COOLDOWN
+                    if not stop.is_set():
+                        self.on_wake()
+
+
+def play_activation_sound():
+    """Two short rising tones, played to the end so the recording does not contain them."""
+    import array
+    rate, samples = 44100, array.array("h")
+    for freq in (880, 1320):
+        n = int(rate * 0.07)
+        for i in range(n):
+            fade = min(1.0, i / 400, (n - i) / 400)
+            samples.append(int(9000 * fade * math.sin(2 * math.pi * freq * i / rate)))
+    if platform.system() == "Windows":
+        import winsound
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+            w.writeframes(samples.tobytes())
+        winsound.PlaySound(buf.getvalue(), winsound.SND_MEMORY)
+    else:
+        import numpy as np
+        import sounddevice as sd
+        sd.play(np.array(samples, dtype="int16"), rate, blocking=True)
+
+
+def voice_check(settings=None):
+    """Checks each part of voice input and returns a plain-text report. Records nothing."""
+    settings = settings or {}
+    lines = ["JARVIS voice check"]
+
+    def check(name, fn):
+        try:
+            lines.append(f"[OK]   {name}: {fn()}")
+        except Exception as e:
+            lines.append(f"[FAIL] {name}: {type(e).__name__}: {e}")
+
+    def model():
+        import numpy as np
+        m = load_wake_model()
+        m.predict(np.zeros(1280, dtype=np.int16))
+        return "Hey Jarvis model loaded and running"
+
+    def mics():
+        names = list_microphones()
+        if not names:
+            raise RuntimeError("Windows reports no microphone")
+        return ", ".join(names)
+
+    def stream():
+        import sounddevice as sd
+        got = threading.Event()
+        with sd.InputStream(samplerate=16000, channels=1, dtype="int16", blocksize=1280,
+                            device=find_microphone(settings.get("microphone", "")),
+                            callback=lambda *_a: got.set()):
+            if not got.wait(3):
+                raise RuntimeError("opened, but no sound arrived")
+        return "microphone opens at 16 kHz and delivers sound"
+
+    def recogniser():
+        import pyaudio  # noqa: F401
+        import speech_recognition  # noqa: F401
+        return "SpeechRecognition and PyAudio installed"
+
+    def hotkey():
+        import keyboard  # noqa: F401
+        return f"keyboard add-on installed, hotkey is {settings.get('hotkey', 'not set')}"
+
+    check("Wake word model", model)
+    check("Microphones", mics)
+    check("Microphone stream", stream)
+    check("Speech recognition", recogniser)
+    check("Global hotkey", hotkey)
+    return "\n".join(lines)

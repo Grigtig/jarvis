@@ -1,9 +1,10 @@
-JARVIS 4.0 - GAMING DESKTOP ASSISTANT
+JARVIS 7.0 - GAMING DESKTOP ASSISTANT
 
-Read README_JARVIS_4.txt for the full installation guide, commands, feature
-status, optional integrations, and security notes.
+Read README_JARVIS_4.txt for the full guide, commands, feature status and
+security notes.
 
 Quick start:
-1. Run Install Jarvis.bat
-2. Run Start Jarvis.bat
-3. Run Build Jarvis EXE.bat to create Jarvis.exe on Windows.
+1. Run JARVIS-Setup-7.0.exe from
+   https://github.com/Grigtig/jarvis-downloads/releases/latest
+2. Install Ollama (https://ollama.com/download/windows), open JARVIS, then
+   open Settings, AI model and press Download

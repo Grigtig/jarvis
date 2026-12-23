@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval'; img-src 'self' data:">
+<title>J.A.R.V.I.S</title>
+<link rel="stylesheet" href="hud.css">
+</head>
+<body>
+<header>
+  <h1>J.A.R.V.I.S</h1>
+  <nav id="menus" aria-label="Commands"></nav>
+  <div class="right">
+    <time id="clock"></time>
+    <button class="text" id="open-settings" aria-expanded="false">Settings</button>
+  </div>
+</header>
+
+<div id="update-bar" role="status" hidden>
+  <span id="update-bar-text"></span>
+  <button type="button" id="update-see">See what's new</button>
+  <button type="button" class="text" id="update-later">Later</button>
+</div>
+
+<main>
+  <aside id="stats" aria-label="PC stats">
+    <section class="game">
+      <h2 id="game">No game running</h2>
+      <p class="fps"><b id="fps">--</b><span>FPS</span></p>
+      <p class="note" id="fps-note"></p>
+    </section>
+    <section id="gauges"></section>
+    <section class="screen" id="screen" hidden>
+      <button type="button" id="screen-open" aria-label="Show the picture he saw, full size"><img id="screen-image" alt="What JARVIS saw"></button>
+      <p class="note" id="screen-note"></p>
+    </section>
+    <section class="feeds">
+      <div class="tabs" role="tablist" id="feed-tabs"></div>
+      <div id="feed" class="feed" tabindex="0"></div>
+    </section>
+  </aside>
+
+  <section id="stage" aria-label="JARVIS">
+    <div id="core">
+      <svg id="rings" viewBox="-500 -500 1000 1000" aria-hidden="true"></svg>
+      <canvas id="orb"></canvas>
+    </div>
+    <p id="activity" role="status">Starting</p>
+    <p id="hint"></p>
+    <div class="controls">
+      <button class="chip" data-switch="wake" aria-pressed="false"><i></i><span>Hey Jarvis</span></button>
+      <button id="mic"><span id="mic-label">Speak</span><kbd id="hotkey"></kbd></button>
+      <button class="chip" data-switch="mute" aria-pressed="false"><i></i><span>Mute voice</span></button>
+    </div>
+    <div class="controls second">
+      <button id="look"><span>What should I do?</span><kbd id="look-key"></kbd></button>
+      <button class="chip" data-switch="coach" aria-pressed="false"><i></i><span>Live Coach</span></button>
+    </div>
+  </section>
+
+  <aside id="chat" aria-label="Conversation">
+    <div id="log" tabindex="0" role="log"></div>
+    <form id="ask">
+      <input id="text" autocomplete="off" placeholder="Ask JARVIS anything" aria-label="Ask JARVIS anything">
+      <button>Send</button>
+    </form>
+  </aside>
+</main>
+
+<div id="settings" role="dialog" aria-label="Settings" hidden>
+  <div class="tabs" id="settings-tabs" role="tablist"></div>
+  <button class="text close" id="close-settings">Close</button>
+
+  <section data-tab="AI model">
+    <p id="ai-status" class="lead">Checking Ollama...</p>
+    <div class="row"><button type="button" id="ai-get">Get Ollama</button><button type="button" id="ai-start">Start Ollama</button><button type="button" id="ai-check">Check again</button></div>
+    <label for="ai-model">Model <span id="ai-gpu"></span></label>
+    <div id="ai-list" class="list"></div>
+    <input id="ai-model" autocomplete="off" spellcheck="false">
+    <p id="ai-note" class="note"></p>
+    <div class="row"><button type="button" id="ai-download">Download</button><button type="button" id="ai-cancel">Cancel download</button></div>
+    <progress id="ai-bar" max="100" value="0" hidden></progress>
+    <p id="ai-progress" class="note"></p>
+    <button type="button" class="switch" id="ai-backup" role="switch" aria-checked="false"><span>Use Groq online if Ollama can't answer</span><i></i></button>
+    <p class="note">This sends your question, recent conversation, saved memories, game notes and PC status to Groq. Offline mode blocks it.</p>
+    <label for="ai-key">Groq key</label>
+    <input id="ai-key" type="password" autocomplete="off">
+    <div class="row end"><span class="problem" id="ai-problem"></span><button type="button" class="main" id="ai-save">Save</button></div>
+  </section>
+
+  <section data-tab="Gaming">
+    <label for="vision-model">Model that looks at your screen</label>
+    <select id="vision-model"></select>
+    <p class="note" id="vision-note"></p>
+    <div class="row"><button type="button" id="vision-download">Download</button></div>
+    <p class="note" id="vision-progress"></p>
+    <p class="note">Pictures of your screen stay on this PC. They never go to Groq.</p>
+    <label>Look key <b id="look-key-now"></b></label>
+    <div class="row"><button type="button" id="look-change">Change look key</button></div>
+    <p class="note" id="look-help"></p>
+    <button type="button" class="switch" data-switch="coach" role="switch"><span>Live Coach: watch my game and speak up</span><i></i></button>
+    <p class="note" id="coach-note"></p>
+    <button type="button" class="switch" data-switch="session_spoken" role="switch"><span>Read the report aloud when I quit a game</span><i></i></button>
+    <label>Frame rate</label>
+    <div class="row"><button type="button" id="fps-allow">Allow FPS</button></div>
+    <p class="note">Only needed if the FPS panel asks for permission. Windows asks you to confirm, then restart your PC.</p>
+  </section>
+
+  <section data-tab="Phone">
+    <button type="button" class="switch" data-switch="remote" role="switch"><span>Phone remote</span><i></i></button>
+    <p class="note">Works on your own Wi-Fi only. If Windows asks about the firewall, allow private networks.</p>
+    <div id="pairing" hidden>
+      <div class="row"><button type="button" id="pair-new">Add a phone</button></div>
+      <div id="pair-code" hidden></div>
+      <p class="note" id="pair-note"></p>
+      <label>Paired phones</label>
+      <div id="phones"></div>
+    </div>
+  </section>
+
+  <section data-tab="Voice">
+    <button type="button" class="switch" data-switch="wake" role="switch"><span>Listen for "Hey Jarvis"</span><i></i></button>
+    <button type="button" class="switch" data-switch="voice_chat" role="switch"><span>Voice chat: listen again after each reply</span><i></i></button>
+    <button type="button" class="switch" data-switch="mute" role="switch"><span>Mute JARVIS's voice</span><i></i></button>
+    <label for="mic-name">Microphone</label>
+    <select id="mic-name"></select>
+    <label for="mic-level">Trigger level <output id="mic-level-out"></output></label>
+    <input id="mic-level" type="range" min="0.2" max="0.9" step="0.05">
+    <p class="note">Lower wakes more easily, with more false alarms.</p>
+    <button type="button" class="switch" id="mic-sound" role="switch"><span>Activation sound</span><i></i></button>
+    <div class="row end"><span class="problem" id="voice-problem"></span><button type="button" class="main" id="voice-save">Save</button></div>
+  </section>
+
+  <section data-tab="Controls">
+    <label>Hotkey <b id="hotkey-now"></b></label>
+    <div class="row"><button type="button" id="hotkey-change">Change hotkey</button></div>
+    <p class="note" id="hotkey-help">F2 also works while this window is focused.</p>
+    <button type="button" class="switch" data-switch="overlay" role="switch"><span>Show answers on top of games</span><i></i></button>
+    <button type="button" class="switch" data-switch="startup" role="switch"><span>Start with Windows</span><i></i></button>
+    <button type="button" class="switch" data-switch="offline" role="switch"><span>Offline mode: never use the Groq backup</span><i></i></button>
+    <label for="steam">Steam profile name or ID, for wishlist deals</label>
+    <input id="steam" autocomplete="off" spellcheck="false">
+    <label for="weather">Weather location</label>
+    <input id="weather" autocomplete="off" placeholder="Penrith, Australia">
+    <div class="row end"><button type="button" class="main" id="profile-save">Save</button></div>
+  </section>
+
+  <section data-tab="Updates">
+    <p class="lead" id="update-now"></p>
+    <p class="note" id="update-status" role="status"></p>
+    <div id="update-news" hidden>
+      <label id="update-title"></label>
+      <p class="note" id="update-notes"></p>
+    </div>
+    <progress id="update-bar-progress" max="100" value="0" hidden></progress>
+    <div class="row">
+      <button type="button" class="main" id="update-get" hidden>Update and reopen</button>
+      <button type="button" id="update-stop" hidden>Stop download</button>
+      <button type="button" id="update-check">Check for updates</button>
+      <button type="button" class="text" id="update-page">Open the download page</button>
+    </div>
+    <p class="note">Your settings and memories stay. If a new version won't open, JARVIS goes back to the one you have.</p>
+  </section>
+
+  <section data-tab="Look">
+    <label>Colour</label>
+    <div id="accents" class="accents"></div>
+    <p class="note">The orb pauses while a game is running and this window is not in front.</p>
+    <p class="note">Orb adapted from <span class="sel">Open Ultron</span> by Nitish, Apache License 2.0.</p>
+  </section>
+</div>
+
+<dialog id="big"><img id="big-image" alt="What JARVIS saw, full size"></dialog>
+
+<script src="third_party/qrcode.js"></script>
+<script src="orb.js"></script>
+<script src="hud.js"></script>
+</body>
+</html>

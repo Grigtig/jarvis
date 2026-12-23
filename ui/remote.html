@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#04080f">
+<title>JARVIS</title>
+<style>
+:root { color-scheme: dark; --accent: #2fd4ff; --panel: #0a1421; --raised: #10202f; --text: #dcebf5; --dim: #8ba1b3; --warn: #ffc14d; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+body { height: 100dvh; display: flex; flex-direction: column; gap: 12px; padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+  background: #04080f; color: var(--text); font: 16px/1.45 system-ui, sans-serif; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+h1 { font-size: 19px; letter-spacing: .12em; color: var(--accent); }
+#game { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; text-align: center; }
+#stats div { background: var(--panel); padding: 8px 2px; font-size: 12px; color: var(--dim); }
+#stats b { display: block; font-size: 19px; color: var(--text); font-variant-numeric: tabular-nums; }
+button { font: 600 16px system-ui, sans-serif; color: var(--text); background: var(--raised); border: 0; min-height: 52px; padding: 8px 10px; touch-action: manipulation; }
+button:active { background: #1b3950; }
+button:disabled { opacity: .45; }
+#main { width: 100%; min-height: 64px; font-size: 19px; background: var(--accent); color: #021018; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+button[aria-pressed=true] { box-shadow: inset 0 -3px var(--accent); color: var(--accent); }
+#log { flex: 1; min-height: 90px; overflow-y: auto; background: var(--panel); padding: 12px; overflow-wrap: anywhere; white-space: pre-line; }
+#log p { margin-bottom: 10px; }
+#log .you { color: var(--dim); }
+#log .jarvis { border-left: 2px solid var(--accent); padding-left: 10px; }
+form { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+input { font: 16px system-ui, sans-serif; color: var(--text); background: var(--panel); border: 1px solid #24445c; min-height: 52px; padding: 0 12px; min-width: 0; border-radius: 0; }
+#note { color: var(--warn); min-height: 1.4em; font-size: 14px; }
+#pair { margin: auto 0; text-align: center; }
+#pair p { color: var(--dim); margin-top: 10px; }
+</style>
+</head>
+<body>
+<header><h1>J.A.R.V.I.S</h1><span id="game"></span></header>
+<div id="pair" hidden><h2 id="pair-title">Pair this phone</h2><p id="pair-text">On your PC, open JARVIS, then Settings, Phone, and scan the code there.</p></div>
+<div id="stats"></div>
+<button id="main" data-say="what should i do">What should I do?</button>
+<div class="grid" id="buttons">
+  <button data-say="look at my screen">Look at screen</button>
+  <button id="coach" aria-pressed="false">Live Coach</button>
+  <button data-say="where was i">Where was I?</button>
+  <button data-say="save replay">Save replay</button>
+  <button data-say="volume down">Volume down</button>
+  <button data-say="volume up">Volume up</button>
+</div>
+<div id="log" role="log"></div>
+<p id="note" role="status"></p>
+<form id="ask"><input id="text" autocomplete="off" enterkeyhint="send" placeholder="Ask JARVIS" aria-label="Ask JARVIS"><button>Send</button></form>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+// SHA-256 and HMAC by hand: browsers keep theirs for https pages.
+const K = [], H0 = [];
+for (let n = 2; K.length < 64; n++) {
+  let prime = true;
+  for (let i = 2; i * i <= n; i++) if (n % i === 0) { prime = false; break; }
+  if (!prime) continue;
+  const bits = (x) => ((x - Math.floor(x)) * 4294967296) | 0;
+  if (H0.length < 8) H0.push(bits(Math.sqrt(n)));
+  K.push(bits(Math.cbrt(n)));
+}
+function sha256(data) {
+  const size = data.length, all = new Uint8Array(((size + 72) >> 6) << 6), view = new DataView(all.buffer), h = H0.slice(), w = new Int32Array(64);
+  all.set(data); all[size] = 128; view.setUint32(all.length - 4, size * 8);
+  const r = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let p = 0; p < all.length; p += 64) {
+    for (let i = 0; i < 64; i++) w[i] = i < 16 ? view.getInt32(p + i * 4) :
+      (w[i - 16] + (r(w[i - 15], 7) ^ r(w[i - 15], 18) ^ (w[i - 15] >>> 3)) + w[i - 7] + (r(w[i - 2], 17) ^ r(w[i - 2], 19) ^ (w[i - 2] >>> 10))) | 0;
+    let [a, b, c, d, e, f, g, k] = h;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (k + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+      const t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      k = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    [a, b, c, d, e, f, g, k].forEach((v, i) => { h[i] = (h[i] + v) | 0; });
+  }
+  const out = new Uint8Array(32), o = new DataView(out.buffer);
+  h.forEach((v, i) => o.setInt32(i * 4, v));
+  return out;
+}
+const bytes = (s) => new TextEncoder().encode(s);
+const join = (a, b) => { const c = new Uint8Array(a.length + b.length); c.set(a); c.set(b, a.length); return c; };
+const hex = (a) => [...a].map((x) => x.toString(16).padStart(2, "0")).join("");
+function sign(key, text) {
+  const k = new Uint8Array(64); k.set(bytes(key));  // the key is always shorter than a block
+  return hex(sha256(join(k.map((x) => x ^ 0x5c), sha256(join(k.map((x) => x ^ 0x36), bytes(text))))));
+}
+
+let key = "", id = "", session = "", number = 0, chain = Promise.resolve(), busy = false, shown = -1, noteTimer;
+function useKey(k) { key = k; id = k ? hex(sha256(bytes("id" + k))).slice(0, 16) : ""; }
+/** One request at a time, so their numbers arrive in order. */
+function post(path, data) {
+  const run = async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!session) session = (await (await fetch("/session")).json()).session;
+      number = Math.max(number + 1, Date.now());
+      const body = JSON.stringify(data);
+      const r = await fetch(path, { method: "POST", body, headers: { "X-Phone": id, "X-Number": String(number), "X-Signature": sign(key, [session, path, number, body].join("\n")) } });
+      if (r.status !== 401) return { ok: r.ok, data: await r.json() };
+      session = "";  // JARVIS was restarted: sign again with the new session
+    }
+    return { ok: false, unknown: true, data: {} };
+  };
+  return (chain = chain.then(run, run));
+}
+function note(text) {
+  $("note").textContent = text;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { $("note").textContent = ""; }, 5000);
+}
+async function say(text) {
+  try {
+    const r = await post("/command", { text });
+    if (!r.ok) note(r.data.problem || "That didn't work.");
+    poll();
+    return r.ok;
+  } catch { note("Can't reach JARVIS. Are you on the same Wi-Fi?"); return false; }
+}
+function paired(yes) {
+  $("pair").hidden = yes;
+  for (const e of [$("stats"), $("main"), $("buttons"), $("log"), $("note"), $("ask")]) e.hidden = !yes;
+}
+function show(s) {
+  $("game").textContent = s.game || "No game running";
+  const cell = (label, v, unit) => { const d = document.createElement("div"), b = document.createElement("b"); b.textContent = v == null ? "--" : Math.round(v) + unit; d.append(b, label); return d; };
+  $("stats").replaceChildren(cell("FPS", s.fps, ""), cell("CPU", s.cpu, "%"), cell("GPU", s.gpu, "%"), cell("GPU temp", s.gpu_temp, "\u00b0"), cell("Memory", s.ram, "%"));
+  $("coach").setAttribute("aria-pressed", s.coach);
+  $("main").textContent = { listening: "Listening...", thinking: "Thinking...", working: "Working...", speaking: "Speaking..." }[s.activity] || "What should I do?";
+  if (s.number === shown) return;
+  shown = s.number;
+  $("log").replaceChildren(...s.lines.map((l) => Object.assign(document.createElement("p"), { className: l.who, textContent: l.text })));
+  $("log").scrollTop = $("log").scrollHeight;
+}
+async function poll() {
+  if (!key || busy || document.hidden) return;
+  busy = true;
+  try {
+    const r = await post("/state", {});
+    if (r.unknown) { try { localStorage.removeItem("jarvis"); } catch {} useKey(""); paired(false); $("pair-title").textContent = "This phone isn't paired"; }
+    else if (r.ok) { try { localStorage.setItem("jarvis", key); } catch {} paired(true); show(r.data); }
+  } catch { note("Can't reach JARVIS. Is he running, and is this phone on the same Wi-Fi?"); }
+  busy = false;
+}
+for (const b of document.querySelectorAll("[data-say]")) b.onclick = () => say(b.dataset.say);
+$("coach").onclick = () => say($("coach").getAttribute("aria-pressed") === "true" ? "live coach off" : "live coach on");
+$("ask").onsubmit = async (e) => { e.preventDefault(); const t = $("text").value.trim(); if (t && await say(t)) $("text").value = ""; };
+function begin() {
+  if (location.hash.length > 10) { useKey(location.hash.slice(1)); history.replaceState(null, "", "/"); }
+  else { try { useKey(localStorage.getItem("jarvis") || ""); } catch {} }
+  paired(!!key);
+  poll();
+}
+addEventListener("hashchange", begin);
+document.addEventListener("visibilitychange", poll);
+begin();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

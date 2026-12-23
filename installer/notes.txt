@@ -1,0 +1,5 @@
+- JARVIS is now a normal Windows app with an installer. No Python and no .bat files.
+- Updates arrive inside JARVIS, in Settings, Updates.
+- If a new version won't open, JARVIS goes back to the one you had.
+- The FPS permission is now a button in Settings, Gaming.
+- Opening JARVIS twice shows the one that is already running.
