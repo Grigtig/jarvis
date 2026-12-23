@@ -177,3 +177,4 @@ input[type=range] { width: 100%; accent-color: var(--accent); background: none; 
 @media (max-height: 900px) { #screen-image { max-height: 92px; } #screen .note { -webkit-line-clamp: 1; } }
 @media (max-height: 760px) { #screen:not([hidden]) + .feeds { display: none; } .gauge { padding: 2px 0; } .fps b { font-size: 34px; } }
 @media (prefers-reduced-motion: reduce) { #rings * { animation: none !important; } }
+#guide-source { max-width: 100%; white-space: normal; text-align: left; }

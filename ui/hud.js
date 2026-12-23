@@ -413,6 +413,15 @@ function buildMenus() {
 
 // ---------------------------------------------------------------- what JARVIS sends
 const HANDLERS = {
+  guide_source({ source }) {
+    const old = document.getElementById("guide-source");
+    if (old) old.remove();
+    if (!source || !/^https?:\/\//i.test(source.url)) return;
+    const button = make("button", { id: "guide-source", className: "text", textContent: `Source: ${source.title}`,
+      title: source.url, onclick: () => api.open_guide_source(source.url) });
+    $("log").append(button);
+    $("log").scrollTop = $("log").scrollHeight;
+  },
   line: addLine,
   question: showQuestion,
   card({ key, text }) { cards[key] = text; if (key === feed) showFeed(); },

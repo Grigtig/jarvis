@@ -401,6 +401,7 @@ except Exception:
 import jarvis_coach
 import jarvis_sessions
 import jarvis_vision
+import jarvis_lookup
 jarvis_vision.jv = sys.modules[__name__]
 SYSTEM = (
     "You are JARVIS, a calm, witty, polite British AI butler living on the user's gaming PC. "
@@ -914,7 +915,7 @@ def handle(cmd):
     answer = answer_question(c)
     if answer is not None:
         return answer, answer
-    for part in (jarvis_coach, jarvis_sessions, jarvis_vision):
+    for part in (jarvis_lookup, jarvis_coach, jarvis_sessions, jarvis_vision):
         answer = part.handle(c, cmd)
         if answer is not None:
             return answer

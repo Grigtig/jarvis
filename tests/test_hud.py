@@ -147,7 +147,7 @@ def test_ai_failure_reaches_the_orb(hud):
 
 def test_every_switch_reports_and_saves_its_position(hud):
     for name, key in (("wake", "wake_word_enabled"), ("voice_chat", "voice_chat_enabled"), ("overlay", "overlay"),
-                      ("offline", "offline_mode")):
+                      ("offline", "offline_mode"), ("game_lookup", "game_lookup")):
         for on in (False, True, False):
             assert hud.api.switch(name, on) is on
             assert jarvis.load_settings()[key] is on
@@ -233,7 +233,7 @@ def test_every_old_control_is_in_the_new_window():
     assert len(commands) == 14
     assert set(commands) <= {c for items in jarvis_hud.COMMANDS.values() for _, c in items}
     assert set(re.findall(r'data-switch="(\w+)"', HTML)) == {"wake", "mute", "voice_chat", "overlay", "startup", "offline",
-                                                              "coach", "session_spoken", "remote"}
+                                                              "coach", "session_spoken", "remote", "game_lookup"}
     assert set(re.findall(r'data-tab="([^"]+)"', HTML)) >= {"AI model", "Voice", "Controls"}
 
 

@@ -20,6 +20,7 @@ import jarvis_single
 import jarvis_update
 import jarvis_v3
 import jarvis_vision
+import jarvis_lookup
 from jarvis_coach import COACH
 from jarvis_engine import VERSION, Engine, format_card
 from jarvis_overlay import OverlayThread
@@ -211,6 +212,9 @@ class Hud(Engine):
         keys = ("cpu", "ram", "gpu", "gpu_name", "gpu_temp", "gpu_mem_used", "gpu_mem_total", "game", "modpack", "apps", "fps", "fps_note")
         return {k: m.get(k) for k in keys}
 
+    def show_source(self, source):
+        self.feed.put("guide_source", source=source)
+
     def state(self):
         d = jarvis.load_settings()
         return {"version": VERSION, "accent": self.accent, "accents": ACCENTS, "commands": COMMANDS,
@@ -218,7 +222,8 @@ class Hud(Engine):
                 "wake": {"on": self.wake_enabled, "state": self.wake_state},
                 "switches": {"mute": self.muted, "voice_chat": self.voice_chat_enabled, "overlay": self.overlay_enabled,
                              "startup": jarvis_v3.startup_enabled(jarvis), "offline": j4.is_offline_mode(),
-                             "coach": COACH.on, "session_spoken": self.session_spoken, "remote": REMOTE.server is not None},
+                             "coach": COACH.on, "session_spoken": self.session_spoken, "remote": REMOTE.server is not None,
+                             "game_lookup": bool(d.get("game_lookup", True))},
                 "look_hotkey": self.look_hotkey, "coach_state": COACH.state, "update": self.updates.public(), "remote": self.remote_state(),
                 "vision": jarvis.read_settings().get("vision_model") or jarvis_vision.DEFAULT_MODEL,
                 "steam": jarvis.STEAM_PROFILE, "weather": d.get("weather_location", ""),
@@ -228,6 +233,11 @@ class Hud(Engine):
 
     def switch(self, name, on):
         """Returns the switch's real position afterwards."""
+        if name == "game_lookup":
+            jarvis.save_setting("game_lookup", bool(on))
+            if not on:
+                jarvis_lookup.cancel()
+            return bool(on)
         if name == "offline":
             print(f"({j4.set_offline_mode(on)})")
             return j4.is_offline_mode()
@@ -290,6 +300,7 @@ class Api:
     def cancel_update(self): self._hud.updates.cancelled = True
     def update_page(self): webbrowser.open(jarvis_update.PAGE)
     def allow_fps(self): self._hud.call(self._hud.allow_fps)
+    def open_guide_source(self, url): return jarvis_lookup.open_source(url)
 
     # The AI model panel
     def models(self):
