@@ -1,0 +1,10 @@
+VOICE IDENTIFICATION STATUS
+
+Voice identification is deliberately disabled in the stable JARVIS 4.0 base.
+Reliable speaker verification requires a separate local speaker-embedding model,
+voice enrollment, consent, threshold calibration, and false-accept/false-reject
+testing. It must not be approximated with voice-to-text content or treated as
+secure authentication. No voice biometric sample is collected or stored here.
+
+The command "voice identity status" reports this state. A future opt-in plugin
+can add local speaker verification after explicit enrollment.

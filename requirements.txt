@@ -1,0 +1,15 @@
+edge-tts
+SpeechRecognition
+keyboard
+pygame
+psutil
+pystray
+Pillow
+sounddevice
+openwakeword
+onnxruntime
+pyinstaller
+pytesseract
+winotify
+paho-mqtt
+obsws-python

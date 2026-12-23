@@ -1,0 +1,27 @@
+{
+  "hotkey": "f10",
+  "voice": "en-GB-RyanNeural",
+  "ai_model": "llama-3.3-70b-versatile",
+  "region": "au",
+  "overlay": true,
+  "wake_word_enabled": false,
+  "voice_chat_enabled": false,
+  "startup_enabled": false,
+  "weather_location": "",
+  "memory": [],
+  "routines": {
+    "gaming mode": [
+      "open steam",
+      "open discord"
+    ],
+    "streaming mode": [
+      "open discord",
+      "open spotify"
+    ],
+    "done for the night": [
+      "close discord",
+      "close spotify"
+    ]
+  },
+  "offline_mode": false
+}

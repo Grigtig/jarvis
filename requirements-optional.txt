@@ -1,0 +1,5 @@
+# Optional integrations are listed separately for clarity; install only what you use.
+pytesseract
+winotify
+paho-mqtt
+obsws-python

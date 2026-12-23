@@ -1,0 +1,16 @@
+{
+  "obs": {
+    "host": "127.0.0.1",
+    "port": 4455,
+    "password": "SET_YOUR_OBS_WEBSOCKET_PASSWORD"
+  },
+  "mqtt": {
+    "host": "127.0.0.1",
+    "port": 1883,
+    "username": "",
+    "password": "",
+    "topic": "home/jarvis/light/set",
+    "payload_on": "ON",
+    "payload_off": "OFF"
+  }
+}

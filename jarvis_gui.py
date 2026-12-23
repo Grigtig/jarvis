@@ -1,0 +1,662 @@
+#!/usr/bin/env python3
+"""JARVIS - dashboard interface. Uses jarvis.py as its brain (keep both files together)."""
+import json
+import os
+import queue
+import sys
+import threading
+import math
+import tkinter as tk
+from tkinter import scrolledtext, simpledialog
+
+import jarvis
+import jarvis_v3
+import jarvis4_core as j4
+
+ORIG_SPEAK = jarvis.speak
+BG, SIDE, PANEL, EDGE = "#0a0f1a", "#070b14", "#111a2b", "#1e2d45"
+CYAN, TEXT, DIM, GOLD = "#00d4ff", "#cfe8ff", "#5d7a99", "#ffb703"
+
+
+def format_card(text):
+    """Turns a spoken-style reply into tidy card text (drops the heading, uses bullets)."""
+    lines = text.splitlines()
+    if len(lines) > 1 and lines[0].rstrip().endswith(":"):
+        lines = lines[1:]
+    out = []
+    for line in lines:
+        s = line.strip()
+        out.append("\u2022 " + s[2:].strip() if s.startswith("- ") else s)
+    return "\n".join(out)
+
+
+def short(text, lines=8, chars=420):
+    """Trims a reply to fit the small in-game overlay."""
+    s = "\n".join(format_card(text).splitlines()[:lines])
+    return s if len(s) <= chars else s[:chars - 1] + "\u2026"
+
+
+def no_activate(win):
+    """Windows: stop the overlay from taking keyboard focus away from your game."""
+    try:
+        import ctypes
+        win.update_idletasks()
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetParent(win.winfo_id()) or win.winfo_id()
+        style = user32.GetWindowLongW(hwnd, -20)
+        user32.SetWindowLongW(hwnd, -20, style | 0x08000000 | 0x00000080)  # NOACTIVATE + TOOLWINDOW
+    except Exception:
+        pass
+
+
+class Pipe:
+    """Catches print() output from jarvis.py and sends it to the chat panel."""
+    def __init__(self, q):
+        self.q, self.buf = q, ""
+
+    def write(self, s):
+        self.buf += s
+        while "\n" in self.buf:
+            line, self.buf = self.buf.split("\n", 1)
+            if line.strip():
+                self.q.put(line)
+
+    def flush(self):
+        pass
+
+
+class App:
+    def __init__(self, root):
+        self.root, self.q, self.busy, self.block = root, queue.Queue(), False, "jarvis"
+        self.listening, self.hk, self.hotkey, self.pulse = False, None, jarvis.HOTKEY, 0
+        self.tray_icon = None
+        self.wake_listener = None
+        self.wake_enabled = False
+        self.voice_chat_enabled = False
+        self.metrics_snapshot = {}
+        sys.stdout = sys.stderr = Pipe(self.q)
+        jarvis.load_settings()
+        self.hotkey = jarvis.HOTKEY
+        try:
+            import jarvis_extras
+            jarvis_extras.jv = jarvis
+            jarvis_extras.ALERT = lambda message, speak=True: self.q.put(("alert", message, speak))
+        except Exception:
+            pass
+
+        root.title("J.A.R.V.I.S")
+        root.geometry("1180x760")
+        root.minsize(1040, 650)
+        root.configure(bg=BG)
+        root.columnconfigure(1, weight=1)
+        root.rowconfigure(0, weight=1)
+
+        self.build_sidebar()
+        self.build_center()
+        self.build_chat()
+        self.ov_visible, self.ov_after = False, None
+        self.build_overlay()
+        self.setup_tray()
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+        self.bind_hotkey(self.hotkey)
+        root.bind("<F2>", lambda e: self.toggle_mic())
+        self.poll()
+        self.animate()
+        self.refresh_all()
+        jarvis_v3.start_monitor(jarvis, callback=lambda snap: self.q.put(("metrics", snap)), interval=2.0)
+        j4.start_smart_monitor(30)
+        settings = jarvis.load_settings()
+        self.wake_enabled = bool(settings.get("wake_word_enabled", False))
+        self.voice_chat_enabled = bool(settings.get("voice_chat_enabled", False))
+        if self.wake_enabled and self.voice_chat_enabled:
+            self.wake_enabled = False
+            self.wake_var.set(False)
+            jarvis.save_setting("wake_word_enabled", False)
+        if self.wake_enabled:
+            self.start_wake_word()
+        self.run(lambda: jarvis.say("Systems online. JARVIS 4.0 is ready."))
+        if "--autostart" in sys.argv and self.tray_icon:
+            self.root.after(500, self.root.withdraw)
+
+    # ---------------------------------------------------------------- layout
+    def flat(self, parent, text, cmd, fg=CYAN, bg=PANEL, anchor="center", **kw):
+        return tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg, activebackground=CYAN,
+                         activeforeground=BG, relief="flat", bd=0, cursor="hand2", anchor=anchor,
+                         font=("Consolas", 10, "bold"), padx=10, pady=6, **kw)
+
+    def build_sidebar(self):
+        side = tk.Frame(self.root, bg=SIDE, width=120)
+        side.grid(row=0, column=0, sticky="ns")
+        side.grid_propagate(False)
+        tk.Label(side, text="J.A.R.V.I.S", bg=SIDE, fg=CYAN, font=("Consolas", 13, "bold")).pack(pady=(16, 14))
+        for label, cmd in [("Home", "briefing"), ("News", "news"), ("Deals", "deals"),
+                           ("Trending", "trending"), ("Wishlist", "wishlist"), ("My games", "my games"),
+                           ("System", "system status"), ("Game coach", "game coach"),
+                           ("Read screen", "read screen"), ("Agent", "agent system check"),
+                           ("Plugins", "plugin list"), ("Remote", "remote access"),
+                           ("Maintenance", "maintenance check"), ("Save replay", "save highlight")]:
+            self.flat(side, label, lambda c=cmd: self.send(c), bg=SIDE, anchor="w").pack(fill="x", padx=6, pady=1)
+        bottom = tk.Frame(side, bg=SIDE)
+        bottom.pack(side="bottom", fill="x", pady=10)
+        self.flat(bottom, "Settings", self.settings, fg=DIM, bg=SIDE, anchor="w").pack(fill="x", padx=6)
+        self.flat(bottom, "Hotkey", self.change_hotkey, fg=DIM, bg=SIDE, anchor="w").pack(fill="x", padx=6)
+        self.overlay_on = tk.BooleanVar(value=jarvis.load_settings().get("overlay", True))
+        tk.Checkbutton(bottom, text="Game overlay", variable=self.overlay_on, command=self.save_overlay, bg=SIDE,
+                       fg=DIM, selectcolor=PANEL, activebackground=SIDE, activeforeground=CYAN,
+                       font=("Consolas", 10)).pack(anchor="w", padx=10, pady=(4, 0))
+        self.mute = tk.BooleanVar()
+        tk.Checkbutton(bottom, text="Mute voice", variable=self.mute, command=self.toggle_mute, bg=SIDE, fg=DIM,
+                       selectcolor=PANEL, activebackground=SIDE, activeforeground=CYAN,
+                       font=("Consolas", 10)).pack(anchor="w", padx=10, pady=(4, 0))
+        self.wake_var = tk.BooleanVar(value=bool(jarvis.load_settings().get("wake_word_enabled", False)))
+        tk.Checkbutton(bottom, text="Hey Jarvis", variable=self.wake_var, command=self.toggle_wake_word, bg=SIDE,
+                       fg=DIM, selectcolor=PANEL, activebackground=SIDE, activeforeground=CYAN,
+                       font=("Consolas", 10)).pack(anchor="w", padx=10, pady=(4, 0))
+        self.voice_chat_var = tk.BooleanVar(value=bool(jarvis.load_settings().get("voice_chat_enabled", False)))
+        tk.Checkbutton(bottom, text="Voice chat", variable=self.voice_chat_var, command=self.toggle_voice_chat,
+                       bg=SIDE, fg=DIM, selectcolor=PANEL, activebackground=SIDE, activeforeground=CYAN,
+                       font=("Consolas", 10)).pack(anchor="w", padx=10, pady=(4, 0))
+        self.startup_var = tk.BooleanVar(value=jarvis_v3.startup_enabled(jarvis))
+        tk.Checkbutton(bottom, text="Start with Windows", variable=self.startup_var, command=self.toggle_startup,
+                       bg=SIDE, fg=DIM, selectcolor=PANEL, activebackground=SIDE, activeforeground=CYAN,
+                       font=("Consolas", 9)).pack(anchor="w", padx=10, pady=(4, 0))
+        self.offline_var = tk.BooleanVar(value=bool(jarvis.load_settings().get("offline_mode", False)))
+        tk.Checkbutton(bottom, text="Offline mode", variable=self.offline_var,
+                       command=lambda: self.send("offline mode on" if self.offline_var.get() else "offline mode off"),
+                       bg=SIDE, fg=DIM, selectcolor=PANEL, activebackground=SIDE, activeforeground=CYAN,
+                       font=("Consolas", 9)).pack(anchor="w", padx=10, pady=(4, 0))
+
+    def build_center(self):
+        center = tk.Frame(self.root, bg=BG)
+        center.grid(row=0, column=1, sticky="nsew", padx=12, pady=12)
+        center.columnconfigure((0, 1), weight=1, uniform="c")
+        center.rowconfigure((1, 2, 3, 4, 5), weight=1, uniform="r")
+
+        head = tk.Frame(center, bg=BG)
+        head.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        self.dot = tk.Canvas(head, width=22, height=22, bg=BG, highlightthickness=0)
+        self.dot.pack(side="left")
+        self.dot.create_oval(3, 3, 19, 19, outline=CYAN, width=2, tags="dot")
+        tk.Label(head, text="JARVIS 4.0  /  COMMAND CENTRE", bg=BG, fg=TEXT,
+                 font=("Consolas", 14, "bold")).pack(side="left", padx=8)
+        self.avatar = tk.Canvas(head, width=74, height=74, bg=BG, highlightthickness=0)
+        self.avatar.pack(side="left", padx=14)
+        self.avatar.create_oval(5, 5, 69, 69, outline=CYAN, width=1, tags="avatar_ring")
+        self.avatar.create_oval(12, 12, 62, 62, outline="#17617a", width=2, tags="avatar_halo")
+        self.avatar.create_oval(21, 21, 53, 53, fill="#087caa", outline="#9beaff", width=2, tags="avatar_core")
+        self.avatar.create_oval(27, 25, 39, 36, fill="#d8fbff", outline="", tags="avatar_shine")
+        self.avatar.create_arc(17, 17, 57, 57, start=35, extent=115, style="arc", outline="#9beaff", width=2, tags="avatar_arc")
+        self.status = tk.Label(head, text="ONLINE", bg=BG, fg=GOLD, font=("Consolas", 10, "bold"))
+        self.status.pack(side="right")
+
+        self.cards = {}
+        self.sources = {
+            "news": lambda: jarvis.get_news(5), "deals": lambda: jarvis.get_deals(5),
+            "trending": lambda: jarvis.get_trending(5), "wish": lambda: jarvis.get_wishlist_deals(5),
+            "system": lambda: (jarvis_v3.dashboard_text(), jarvis_v3.dashboard_text()),
+            "game": lambda: (jarvis_v3.game_context(jarvis), jarvis_v3.game_context(jarvis)),
+            "weather": lambda: ((lambda w: ("Weather\n" + w, w))(jarvis_v3.weather(jarvis.load_settings().get("weather_location", ""))))}
+        layout = [("news", "Gaming headlines", 1, 0, 2), ("deals", "Steam deals", 2, 0, 1),
+                  ("trending", "Trending games", 2, 1, 1), ("wish", "Wishlist on sale", 3, 0, 2),
+                  ("system", "Live system telemetry", 4, 0, 1), ("game", "Detected game / coach", 4, 1, 1),
+                  ("weather", "Weather / daily briefing", 5, 0, 2)]
+        for key, title, row, col, span in layout:
+            self.make_card(center, key, title).grid(row=row, column=col, columnspan=span,
+                                                    sticky="nsew", padx=4, pady=4)
+
+    def make_card(self, parent, key, title):
+        f = tk.Frame(parent, bg=PANEL, highlightbackground=EDGE, highlightthickness=1)
+        head = tk.Frame(f, bg=PANEL)
+        head.pack(fill="x", padx=10, pady=(8, 2))
+        tk.Label(head, text=title, bg=PANEL, fg=CYAN, font=("Consolas", 11, "bold")).pack(side="left")
+        tk.Button(head, text="\u21BB", command=lambda: self.refresh(key), bg=PANEL, fg=DIM, relief="flat", bd=0,
+                  cursor="hand2", activebackground=PANEL, activeforeground=CYAN,
+                  font=("Consolas", 12)).pack(side="right")
+        t = tk.Text(f, bg=PANEL, fg=TEXT, font=("Consolas", 10), relief="flat", wrap="word", height=4,
+                    padx=10, pady=0, bd=0, highlightthickness=0, state="disabled", cursor="arrow")
+        t.pack(fill="both", expand=True, pady=(0, 8))
+        self.cards[key] = t
+        return f
+
+    def build_chat(self):
+        chat = tk.Frame(self.root, bg=PANEL, width=330)
+        chat.grid(row=0, column=2, sticky="ns", padx=(0, 12), pady=12)
+        chat.grid_propagate(False)
+        chat.rowconfigure(1, weight=1)
+        chat.columnconfigure(0, weight=1)
+        tk.Label(chat, text="Chat", bg=PANEL, fg=CYAN, font=("Consolas", 11, "bold"),
+                 anchor="w").grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 4))
+        self.log = scrolledtext.ScrolledText(chat, bg=SIDE, fg=TEXT, font=("Consolas", 10), wrap="word",
+                                             relief="flat", padx=10, pady=8, state="disabled", width=10)
+        self.log.grid(row=1, column=0, sticky="nsew", padx=8)
+        self.log.tag_config("jarvis", foreground=CYAN)
+        self.log.tag_config("you", foreground="#ffffff")
+        self.log.tag_config("dim", foreground=DIM)
+        self.entry = tk.Entry(chat, bg=SIDE, fg=TEXT, insertbackground=CYAN, relief="flat", font=("Consolas", 11))
+        self.entry.grid(row=2, column=0, sticky="ew", padx=8, pady=(8, 4), ipady=7)
+        self.entry.bind("<Return>", lambda e: self.send())
+        self.entry.focus()
+        self.mic_btn = self.flat(chat, "\U0001F3A4 Speak", self.toggle_mic)
+        self.mic_btn.grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 10))
+
+    # ---------------------------------------------------------------- cards
+    def refresh(self, key):
+        self.set_card(key, "Loading...")
+
+        def job():
+            try:
+                text = self.sources[key]()[0]
+            except Exception:
+                text = "Couldn't load this right now."
+            self.q.put(("card", key, text))
+        threading.Thread(target=job, daemon=True).start()
+
+    def refresh_all(self):
+        for key in self.cards:
+            self.refresh(key)
+        self.root.after(600000, self.refresh_all)  # every 10 minutes
+
+    def set_card(self, key, text):
+        t = self.cards[key]
+        t.config(state="normal")
+        t.delete("1.0", "end")
+        t.insert("end", format_card(text))
+        t.config(state="disabled")
+
+    # ---------------------------------------------------------------- work
+    def run(self, fn):
+        if self.busy:
+            return
+        self.busy = True
+        self.status.config(text="WORKING...")
+
+        def wrap():
+            try:
+                fn()
+            except Exception as e:
+                print(f"(error: {e})")
+            finally:
+                self.q.put(("idle",))
+        threading.Thread(target=wrap, daemon=True).start()
+
+    def command(self, text, overlay=False):
+        print(f"You: {text}")
+        res = jarvis.handle(text)
+        if res is None:
+            jarvis.say("Goodbye.")
+            self.q.put(("quit",))
+            return
+        if overlay:
+            self.q.put(("ov", "answer", res[0]))
+        jarvis.say(*res)
+
+    def send(self, text=None):
+        text = (text or self.entry.get()).strip()
+        if not text or self.busy:
+            return
+        self.entry.delete(0, "end")
+        self.run(lambda: self.command(text))
+
+    def toggle_mic(self):
+        """Hotkey / Speak button: start listening, or cancel if already listening."""
+        if self.listening:
+            jarvis.CANCEL.set()
+        else:
+            self.mic()
+
+    def mic(self):
+        if self.wake_listener:
+            self.wake_listener.stop()
+
+        def job():
+            self.q.put(("listening", True))
+            self.q.put(("ov", "listening", ""))
+            try:
+                try:
+                    heard, audio = jarvis.listen()
+                except Exception as e:
+                    print(f"(microphone problem: {e})")
+                    self.q.put(("ov", "msg", "Microphone problem. Check the chat panel."))
+                    return
+                if audio is None:
+                    print("(cancelled)")
+                    self.q.put(("ov", "msg", "Cancelled"))
+                    return
+                if not heard:
+                    print("(I didn't catch that)")
+                    self.q.put(("ov", "msg", "I didn't catch that"))
+                    return
+                jarvis.update_pace(audio, heard)
+                self.q.put(("ov", "thinking", heard))
+                self.command(heard, overlay=True)
+            finally:
+                self.q.put(("listening", False))
+                if self.voice_chat_enabled:
+                    self.q.put(("voice_chat_next",))
+                elif self.wake_enabled:
+                    self.q.put(("restart_wake",))
+        self.run(job)
+
+    def bind_hotkey(self, combo):
+        """Global hotkey (works while you're in a game). Needs: pip install keyboard"""
+        try:
+            import keyboard
+        except ImportError:
+            print("(global hotkey needs the 'keyboard' add-on. F2 still works while this window is focused.)")
+            return False
+        try:
+            if self.hk is not None:
+                keyboard.remove_hotkey(self.hk)
+            self.hk = keyboard.add_hotkey(combo, lambda: self.q.put(("toggle",)))
+        except Exception as e:
+            print(f"(couldn't set hotkey '{combo}': {e})")
+            return False
+        self.hotkey = combo
+        self.q.put(("mic_label", f"\U0001F3A4 Speak ({combo})"))
+        return True
+
+    def change_hotkey(self):
+        def job():
+            try:
+                import keyboard
+            except ImportError:
+                print("(hotkeys need the 'keyboard' add-on: pip install keyboard)")
+                return
+            print("(press the key combination you want, then let go...)")
+            try:
+                combo = keyboard.read_hotkey(suppress=False)
+            except Exception as e:
+                print(f"(couldn't read your keys: {e})")
+                return
+            if self.bind_hotkey(combo):
+                d = jarvis.load_settings()
+                d["hotkey"] = combo
+                jarvis.SETTINGS.write_text(json.dumps(d, indent=2))
+                print(f"(hotkey set to {combo})")
+        threading.Thread(target=job, daemon=True).start()
+
+    def toggle_mute(self):
+        jarvis.speak = (lambda t: None) if self.mute.get() else ORIG_SPEAK
+
+    def settings(self):
+        d = jarvis.load_settings()
+        v = simpledialog.askstring("Settings", "Steam profile name or ID (for wishlist deals):",
+                                   initialvalue=jarvis.STEAM_PROFILE, parent=self.root)
+        if v is not None:
+            d["steam_profile"] = v.strip()
+        k = simpledialog.askstring("Settings", "Groq API key for AI answers (free at console.groq.com)\n"
+                                   "Enter a NEW key (leave blank to keep the current one):", show="*", parent=self.root)
+        if k and k.strip():
+            d["groq_api_key"] = k.strip()
+        weather = simpledialog.askstring("Settings", "Weather location (city or suburb, e.g. Penrith, Australia):",
+                                         initialvalue=d.get("weather_location", ""), parent=self.root)
+        if weather is not None:
+            d["weather_location"] = weather.strip()
+        jarvis.SETTINGS.write_text(json.dumps(d, indent=2))
+        jarvis.load_settings()
+        print(f"(saved. AI answers: {'on' if jarvis.API_KEY else 'off, no API key'}. "
+              f"Wishlist profile: {jarvis.STEAM_PROFILE or 'none'})")
+        self.refresh("wish")
+
+    # ----------------------------------------------------------- JARVIS 4.0
+    def setup_tray(self):
+        try:
+            import pystray
+            from PIL import Image, ImageDraw
+            image = Image.new("RGBA", (64, 64), (7, 11, 20, 255))
+            draw = ImageDraw.Draw(image)
+            draw.ellipse((7, 7, 57, 57), outline=(0, 212, 255, 255), width=4)
+            draw.ellipse((19, 19, 45, 45), outline=(0, 212, 255, 255), width=2)
+            draw.line((22, 33, 29, 25, 35, 39, 43, 29), fill=(0, 212, 255, 255), width=3)
+            menu = pystray.Menu(
+                pystray.MenuItem("Open JARVIS", lambda icon, item: self.root.after(0, self.show_window), default=True),
+                pystray.MenuItem("Listen now", lambda icon, item: self.root.after(0, self.toggle_mic)),
+                pystray.MenuItem("Exit", lambda icon, item: self.root.after(0, self.exit_app)))
+            self.tray_icon = pystray.Icon("JARVIS", image, "JARVIS 4.0", menu)
+            self.tray_icon.run_detached()
+        except Exception as e:
+            self.tray_icon = None
+            print(f"(system tray unavailable: {e})")
+
+    def show_window(self):
+        self.root.deiconify()
+        self.root.lift()
+        try:
+            self.root.focus_force()
+        except Exception:
+            pass
+
+    def on_close(self):
+        if self.tray_icon:
+            self.root.withdraw()
+            print("(JARVIS is still running in the system tray. Use Exit to close it.)")
+        else:
+            self.exit_app()
+
+    def exit_app(self):
+        try:
+            if self.wake_listener:
+                self.wake_listener.stop()
+            jarvis_v3.stop_monitor()
+            j4.stop_smart_monitor()
+            j4.stop_remote()
+            if self.tray_icon:
+                self.tray_icon.stop()
+        except Exception:
+            pass
+        self.root.destroy()
+
+    def toggle_startup(self):
+        enabled = self.startup_var.get()
+        ok, message = jarvis_v3.set_startup(enabled)
+        if ok:
+            jarvis.save_setting("startup_enabled", enabled)
+        else:
+            self.startup_var.set(not enabled)
+        print(f"({message})")
+
+    def toggle_voice_chat(self):
+        self.voice_chat_enabled = self.voice_chat_var.get()
+        if self.voice_chat_enabled and self.wake_enabled:
+            self.wake_enabled = False
+            self.wake_var.set(False)
+            jarvis.save_setting("wake_word_enabled", False)
+            if self.wake_listener:
+                self.wake_listener.stop()
+        jarvis.save_setting("voice_chat_enabled", self.voice_chat_enabled)
+        if self.voice_chat_enabled:
+            print("(Voice chat enabled. Jarvis will listen again after each reply.)")
+        else:
+            print("(Voice chat disabled.)")
+
+    def toggle_wake_word(self):
+        self.wake_enabled = self.wake_var.get()
+        jarvis.save_setting("wake_word_enabled", self.wake_enabled)
+        if self.wake_enabled:
+            self.start_wake_word()
+        elif self.wake_listener:
+            self.wake_listener.stop()
+            print("(Wake word disabled.)")
+
+    def start_wake_word(self):
+        if self.voice_chat_enabled:
+            print("(Turn off Voice chat before enabling the wake word.)")
+            self.wake_var.set(False)
+            self.wake_enabled = False
+            return
+        if self.wake_listener:
+            self.wake_listener.stop()
+        self.wake_listener = jarvis_v3.WakeWordListener(
+            on_wake=lambda: self.q.put(("wake",)),
+            on_status=lambda message: self.q.put(("wake_status", message)))
+        self.wake_listener.start()
+
+    def update_metrics(self, snap):
+        self.metrics_snapshot = snap
+        if "system" in self.cards:
+            self.set_card("system", jarvis_v3.dashboard_text())
+        if "game" in self.cards:
+            self.set_card("game", jarvis_v3.game_context(jarvis))
+        game = snap.get("game") or "NO GAME DETECTED"
+        self.status.config(text=("PLAYING: " + game[:22]) if snap.get("game") else "ONLINE")
+
+    # ---------------------------------------------------------------- game overlay
+    def build_overlay(self):
+        w = self.ov = tk.Toplevel(self.root)
+        w.withdraw()
+        w.overrideredirect(True)
+        w.attributes("-topmost", True)
+        try:
+            w.attributes("-alpha", 0.95)
+        except tk.TclError:
+            pass
+        w.configure(bg=EDGE)
+        box = tk.Frame(w, bg=SIDE)
+        box.pack(padx=1, pady=1)
+        top = tk.Frame(box, bg=SIDE)
+        top.pack(fill="x", padx=12, pady=(10, 4))
+        self.ov_dot = tk.Canvas(top, width=18, height=18, bg=SIDE, highlightthickness=0)
+        self.ov_dot.pack(side="left")
+        self.ov_dot.create_oval(3, 3, 15, 15, outline=CYAN, width=2, tags="dot")
+        self.ov_status = tk.Label(top, text="", bg=SIDE, fg=GOLD, font=("Consolas", 10, "bold"))
+        self.ov_status.pack(side="left", padx=8)
+        self.ov_heard = tk.Label(top, text="", bg=SIDE, fg=DIM, font=("Consolas", 10), anchor="w",
+                                 justify="left", wraplength=360)
+        self.ov_heard.pack(side="left", fill="x")
+        self.ov_answer = tk.Label(box, text="", bg=SIDE, fg=TEXT, font=("Consolas", 10), anchor="w",
+                                  justify="left", wraplength=440)
+
+    def save_overlay(self):
+        d = jarvis.load_settings()
+        d["overlay"] = self.overlay_on.get()
+        jarvis.SETTINGS.write_text(json.dumps(d, indent=2))
+        if not self.overlay_on.get():
+            self.ov_hide()
+
+    def ov_update(self, state, text):
+        if not self.overlay_on.get():
+            return
+        if self.ov_after:
+            self.root.after_cancel(self.ov_after)
+            self.ov_after = None
+        status = {"listening": ("Listening", GOLD), "thinking": ("Thinking", GOLD),
+                  "answer": ("Jarvis", CYAN), "msg": ("Jarvis", CYAN)}[state]
+        self.ov_status.config(text=status[0], fg=status[1])
+        if state == "listening":
+            self.ov_heard.config(text="")
+            self.ov_answer.config(text="")
+        elif state == "thinking":
+            self.ov_heard.config(text=text)
+        else:
+            self.ov_answer.config(text=short(text))
+        if self.ov_answer.cget("text"):
+            self.ov_answer.pack(fill="x", padx=14, pady=(0, 10))
+        else:
+            self.ov_answer.pack_forget()
+        w = self.ov
+        w.update_idletasks()
+        x = max(0, (w.winfo_screenwidth() - w.winfo_reqwidth()) // 2)
+        w.geometry(f"+{x}+24")
+        if not self.ov_visible:
+            w.deiconify()
+            no_activate(w)
+            self.ov_visible = True
+        w.attributes("-topmost", True)
+        w.lift()
+
+    def ov_hide(self):
+        if self.ov_after:
+            self.root.after_cancel(self.ov_after)
+            self.ov_after = None
+        self.ov.withdraw()
+        self.ov_visible = False
+
+    def ov_schedule_hide(self):
+        if self.ov_visible and not self.listening:
+            if self.ov_after:
+                self.root.after_cancel(self.ov_after)
+            self.ov_after = self.root.after(4500, self.ov_hide)
+
+    # ---------------------------------------------------------------- UI updates
+    def add_line(self, line):
+        if line.startswith("JARVIS:"):
+            self.block = "jarvis"
+        elif line.startswith("You:"):
+            self.block = "you"
+        if line.startswith("(listening"):
+            self.status.config(text="LISTENING...")
+        elif line.startswith("You:"):
+            self.status.config(text="THINKING...")
+        tag = "dim" if line.startswith("(") else self.block
+        self.log.config(state="normal")
+        self.log.insert("end", line + "\n", tag)
+        self.log.see("end")
+        self.log.config(state="disabled")
+
+    def poll(self):
+        try:
+            while True:
+                item = self.q.get_nowait()
+                if not isinstance(item, tuple):
+                    self.add_line(item)
+                elif item[0] == "card":
+                    self.set_card(item[1], item[2])
+                elif item[0] == "idle":
+                    self.busy = False
+                    self.status.config(text="ONLINE")
+                    self.ov_schedule_hide()
+                elif item[0] == "ov":
+                    self.ov_update(item[1], item[2])
+                elif item[0] == "quit":
+                    self.root.after(300, self.root.destroy)
+                elif item[0] == "listening":
+                    self.listening = item[1]
+                    self.mic_btn.config(text="\U0001F6D1 Stop listening" if item[1]
+                                        else f"\U0001F3A4 Speak ({self.hotkey})")
+                elif item[0] == "toggle":
+                    self.toggle_mic()
+                elif item[0] == "mic_label" and not self.listening:
+                    self.mic_btn.config(text=item[1])
+                elif item[0] == "metrics":
+                    self.update_metrics(item[1])
+                elif item[0] == "wake":
+                    if self.wake_enabled and not self.busy:
+                        self.mic()
+                elif item[0] == "wake_status":
+                    self.status.config(text=str(item[1])[:32])
+                elif item[0] == "alert":
+                    print(f"(ALERT: {item[1]})")
+                    self.root.bell()
+                    if item[2] and not self.busy:
+                        self.run(lambda message=item[1]: jarvis.say(message))
+                elif item[0] == "restart_wake":
+                    if self.wake_enabled and self.wake_listener:
+                        self.wake_listener.start()
+                elif item[0] == "voice_chat_next":
+                    if self.voice_chat_enabled:
+                        self.root.after(350, self.mic)
+        except queue.Empty:
+            pass
+        self.root.after(100, self.poll)
+
+    def animate(self):
+        self.pulse = (self.pulse + 1) % 2
+        color = GOLD if (self.busy or self.listening) and self.pulse else CYAN
+        self.dot.itemconfig("dot", outline=color)
+        self.ov_dot.itemconfig("dot", outline=color)
+        if hasattr(self, "avatar"):
+            self.avatar.itemconfig("avatar_ring", outline=color)
+            self.avatar.itemconfig("avatar_core", fill="#0aa6cf" if self.busy or self.listening else "#087caa")
+            phase = getattr(self, "avatar_phase", 0.0) + 0.16
+            self.avatar_phase = phase
+            grow = 2 + (math.sin(phase) + 1) * 2
+            self.avatar.coords("avatar_core", 21-grow/2, 21-grow/2, 53+grow/2, 53+grow/2)
+            self.avatar.itemconfig("avatar_arc", start=int((phase * 40) % 360))
+        self.root.after(120, self.animate)
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    App(root)
+    root.mainloop()
