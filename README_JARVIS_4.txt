@@ -1,10 +1,10 @@
-J.A.R.V.I.S 7.2 - KNOWS YOUR APPS AND MODPACKS
+J.A.R.V.I.S 8.0 - GUIDES, WARNINGS, GAME SETUPS AND PILOT MODE
 ================================================================
 
 INSTALL
 -------
 1. Close any older JARVIS (Exit in its tray icon).
-2. Run JARVIS-Setup-7.2.exe from
+2. Run JARVIS-Setup-8.0.exe from
    https://github.com/Grigtig/jarvis-downloads/releases/latest
    If Windows says "Windows protected your PC", press More info, then Run anyway.
    It says that about any new program without a paid signing certificate.
@@ -26,6 +26,21 @@ What happened is written to %LOCALAPPDATA%\JARVIS\updates\update.log.
 
 UNINSTALL: Windows Settings, Apps, JARVIS. Settings and memories stay in
 %APPDATA%\JARVIS; delete that folder too if you don't want them.
+
+NEW IN 8.0
+- Game guides. Ask "how do I beat Margit in Elden Ring?" or "where do I find
+  Life Crystals in Terraria?". JARVIS reads a game wiki, answers in the page's own
+  words and shows a link. Only the game's name and the search words go online.
+  Some games have no wiki he may read, and then he says so.
+- Live warnings. He speaks up when the graphics card stays at 82 degrees or more
+  for 20 seconds, or when FPS drops sharply for 8 seconds. Settings, Gaming.
+- Game setups. A volume, apps to open and a coach mode for each game. Settings,
+  Game setups, or say "set up this game". Volume and coach go back afterwards.
+- Coach modes: "combat mode", "strategy mode", "exploration mode", "general mode".
+- Pilot mode. Say "pilot mode on", then "click Library" or "scroll down". It is off
+  until you ask, works in Windows and apps, and pauses while a game is in front.
+  Move your mouse to stop an action. He asks before risky buttons.
+- Wallpaper Engine and other Steam tools no longer count as games.
 
 NEW IN 7.2
 - JARVIS knows Epic Games, the Xbox app, Spotify, Opera GX, Modrinth and OBS.
@@ -140,7 +155,7 @@ WHAT CHANGED IN 4.2
   backup and stays off until you tick it.
 - New "AI model" button: pick, download or change models, start Ollama, see
   whether a model can read images, and set the Groq backup.
-- Offline mode keeps the local AI and blocks the Groq backup.
+- Offline mode keeps the local AI and blocks the Groq backup and game guides.
 - Clear messages when Ollama is missing, stopped, still downloading, out of
   memory or too slow.
 - The installer stops and names the problem if a package fails. It needs
@@ -221,6 +236,10 @@ optimise performance     Get safe performance recommendations
 what should i do         Look at the game and advise (also F8)
 look at my screen        Look and describe; add a question if you like
 live coach on/off        Watch the game and speak up when useful
+how do i beat <boss>     Check a game guide (also find, craft, look up)
+turn warnings on/off     Heat and FPS warnings
+set up this game         Save this game's volume, apps and coach mode
+pilot mode on/off        Let JARVIS move the mouse in apps
 where was i              Your goal, notes and last look for a game
 session report           The last session again
 my goal is <goal>        Remember a goal for this game
@@ -237,7 +256,7 @@ lights on / lights off   Send configured MQTT smart-home commands
 plugins                  Show the plugin folder
 plugin hello             Sample plugin command (after installing sample)
 game coach <question>    Game-aware advice using the configured AI
-offline mode on/off      Block/allow the Groq backup
+offline mode on/off      Block/allow the Groq backup and game guides
 close <app or game>      Asks first, then closes it
 force close <app>        Asks first, then ends it without saving
 play <game or modpack>   Start a Steam, Epic Games, Xbox or Modrinth game

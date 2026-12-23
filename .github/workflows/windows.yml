@@ -64,7 +64,7 @@ jobs:
           mkdir setups | Out-Null
           copy dist\JARVIS-Setup-*.exe setups\
           # the version people have now, so the test is the update they will get
-          Invoke-WebRequest https://github.com/Grigtig/jarvis-downloads/releases/download/v7.0/JARVIS-Setup-7.0.exe -OutFile setups\JARVIS-Setup-7.0.exe
+          Invoke-WebRequest https://github.com/Grigtig/jarvis-downloads/releases/download/v7.2/JARVIS-Setup-7.2.exe -OutFile setups\JARVIS-Setup-7.2.exe
           Copy-Item -Recurse dist\JARVIS test-app
           $new = (Get-Content dist\JARVIS\_internal\version.txt).Trim()
           foreach ($v in "$new.2", "$new.3") {

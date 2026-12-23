@@ -1,5 +1,6 @@
-- JARVIS recognises Epic Games, the Xbox app, Spotify, Opera GX, Modrinth and OBS. Open them, close them, or ask "what apps are open".
-- Your Modrinth modpacks are in "my games". Say "play" and the modpack's name to start one.
-- He recognises games installed by Epic Games and the Xbox app, and can start them by name.
-- He asks before he closes an app or game. Say yes or no, or press the button.
-- A routine that closes apps asks once, before it starts.
+- Ask how to beat, find or craft something. JARVIS checks a game wiki, answers from the page and shows the link. Not every game has a wiki he can read.
+- He warns you when your graphics card stays hot or your FPS suddenly drops. Change the limit or turn it off in Settings, Gaming.
+- Each game can have its own volume, apps and coach mode. Set them in Settings, Game setups, or say "set up this game".
+- New coach modes: Combat, Strategy and Exploration.
+- Pilot mode: say "pilot mode on", then "click" and the name of a button, or "scroll down". It works in Windows and apps, never in games. Move your mouse to stop him.
+- Wallpaper Engine and other Steam tools no longer count as games.
