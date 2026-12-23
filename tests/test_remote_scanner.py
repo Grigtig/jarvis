@@ -123,7 +123,7 @@ def test_mobile_before_after_and_validation(remote, page):
     folder = os.environ.get("QR_SCREENSHOTS")
     if folder:
         Path(folder).mkdir(parents=True, exist_ok=True)
-        before = subprocess.check_output(["git", "show", "HEAD:ui/remote.html"], cwd=ROOT)
+        before = subprocess.check_output(["git", "show", "origin/main:ui/remote.html"], cwd=ROOT)
         page.route(test_remote.BASE + "/", lambda route: route.fulfill(body=before, content_type="text/html"))
         page.goto(test_remote.BASE)
         page.screenshot(path=str(Path(folder) / "before.png"), full_page=True)
