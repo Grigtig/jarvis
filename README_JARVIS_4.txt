@@ -42,6 +42,12 @@ NEW IN 8.0
   Move your mouse to stop an action. "Stop" or Escape turns it off; saying "stop"
   needs Windows English speech. He asks before risky buttons, and before any button
   he had to find by looking at a picture of the window.
+- JARVIS feels alive. His orb turns towards your mouse, reacts when you click it, glows
+  when your graphics card is hot, and rests after five minutes without mouse or
+  keyboard. He greets you by the time of day, remembers your last game and its goal,
+  and says hello when you come back after 20 minutes. Ask "how are you?" and he
+  answers from your PC's real readings. Turn greetings off in Settings, Voice, and the
+  living orb in Settings, Look. He never reads what you type.
 - Wallpaper Engine and other Steam tools no longer count as games.
 
 NEW IN 7.2

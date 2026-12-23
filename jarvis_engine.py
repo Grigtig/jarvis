@@ -3,6 +3,7 @@
 Work happens on background threads, which only put items on `self.q`. The window's own thread
 drains it with `drain()`, so everything below the "view" line runs on that one thread.
 """
+import datetime
 import queue
 import sys
 import threading
@@ -17,6 +18,7 @@ import jarvis_update
 import jarvis_v3
 import jarvis_vision
 import jarvis_pilot
+import jarvis_presence
 import jarvis_warnings
 import jarvis_lookup
 from jarvis_coach import COACH, MODES
@@ -94,6 +96,7 @@ class Engine:
         self.look_hotkey = settings.get("look_hotkey", "f8")
         self.session_spoken = bool(settings.get("session_spoken", True))
         self.warnings = jarvis_warnings.Warnings(settings, changed=lambda state: self.q.put(("warning_settings", state)))
+        self.presence = jarvis_presence.Presence(settings, changed=lambda mood: self.show_mood(mood))
         self.tracker = jarvis_sessions.Tracker(on_end=lambda session: self.q.put(("session", session)))
         COACH.set(False)  # it only ever starts when asked
         COACH.say, COACH.busy, COACH.tell = self.coach_say, self.is_busy, print_line
@@ -136,7 +139,8 @@ class Engine:
 
         def hello():
             jarvis.warm_mic()
-            jarvis.say(f"Systems online. JARVIS {VERSION} is ready.")
+            jarvis.say(self.presence.hello(VERSION, jarvis.read_settings().get("greeted_day")))
+            jarvis.save_setting("greeted_day", datetime.date.today().isoformat())
             issue = jarvis_ai.problem(jarvis.OLLAMA_MODEL)
             print(f"({issue})" if issue else f"(AI: {jarvis.OLLAMA_MODEL}, running on this PC)")
         self.run(hello)
@@ -154,6 +158,7 @@ class Engine:
     def show_look(self, look): pass               # he looked at the screen
     def show_coach(self): pass                    # Live Coach changed
     def show_warning_settings(self, state): pass   # warning voice/settings changes
+    def show_mood(self, mood): pass               # awake, resting or hot
     def show_remote(self): pass                   # the phone remote or its phones changed
     def show_update(self):                        # self.updates changed
         u = self.updates
@@ -256,7 +261,8 @@ class Engine:
             pilot = getattr(self, "pilot", None)
             answer = pilot.handle(text) if run is None and pilot else None
             warnings = self.call(self.warnings.handle, text, self.metrics_snapshot) if answer is None and getattr(self, "warnings", None) else None
-            res = (answer, answer) if answer is not None else warnings or (run or jarvis.handle)(text)
+            presence = self.call(self.presence.handle, text, self.metrics_snapshot, self.warnings.heat_limit) if answer is None and not warnings and getattr(self, "presence", None) else None
+            res = (answer, answer) if answer is not None else warnings or presence or (run or jarvis.handle)(text)
         finally:
             jarvis_pilot.LOCAL_INPUT.reset(token)
         if res is None:
@@ -714,6 +720,7 @@ class Engine:
             self.show_metrics(args[0])
             self.tracker.feed(args[0])
             self.warnings.deliver(self, args[0])
+            self.presence.deliver(self, args[0])
             self.setups.feed(args[0])
         elif kind == "warning_settings":
             self.show_warning_settings(args[0])

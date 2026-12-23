@@ -155,6 +155,9 @@ class Hud(Engine):
     def show_coach(self):
         self.feed.put("coach", on=COACH.on, state=COACH.state, mode=COACH.mode)
 
+    def show_mood(self, mood):
+        self.feed.put("mood", name=mood)
+
     def show_remote(self):
         self.feed.put("remote", **self.remote_state())
 
@@ -233,7 +236,9 @@ class Hud(Engine):
                 "switches": {"pilot": self.pilot.on, "mute": self.muted, "voice_chat": self.voice_chat_enabled, "overlay": self.overlay_enabled,
                              "startup": jarvis_v3.startup_enabled(jarvis), "offline": j4.is_offline_mode(),
                              "coach": COACH.on, "session_spoken": self.session_spoken, "remote": REMOTE.server is not None,
-                             "game_lookup": bool(d.get("game_lookup", True))},
+                             "game_lookup": bool(d.get("game_lookup", True)),
+                             "greetings": self.presence.greetings, "living_orb": self.presence.living},
+                "mood": self.presence.mood,
                 "warnings": self.warnings.state(),
                 "coach_mode": COACH.mode, "look_hotkey": self.look_hotkey, "coach_state": COACH.state, "update": self.updates.public(), "remote": self.remote_state(),
                 "vision": jarvis.read_settings().get("vision_model") or jarvis_vision.DEFAULT_MODEL,
@@ -251,6 +256,8 @@ class Hud(Engine):
             if not on:
                 jarvis_lookup.cancel()
             return bool(on)
+        if name in ("greetings", "living_orb"):
+            return self.presence.configure(name, on)
         if name == "offline":
             print(f"({j4.set_offline_mode(on)})")
             return j4.is_offline_mode()

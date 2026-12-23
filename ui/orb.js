@@ -4,7 +4,8 @@
  * and third_party/OpenUltron-NOTICE.txt.
  *
  * Changed for JARVIS: compiled from frontend/src/lib/neuralOrb.ts and orbStates.ts to plain JavaScript,
- * and refuses to draw without a graphics card, so that JARVIS shows its simple orb there.
+ * refuses to draw without a graphics card, so that JARVIS shows its simple orb there,
+ * and can turn towards something (turn and tilt in render).
  */
 var OrbLib = (() => {
   var __defProp = Object.defineProperty;
@@ -659,7 +660,8 @@ void main() {
       const p = (k) => P[PARAM_INDEX[k]];
       const morph = p("morph"), ring = p("ring"), heat = p("heat");
       const dt = Math.min(Math.max(f.dt, 0), 0.1);
-      this.yaw += p("spin") * 0.55 * dt;
+      this.yaw += p("spin") * 0.55 * dt + (f.turn || 0) - (this.turned || 0);
+      this.turned = f.turn || 0;
       this.field += p("flow") * 0.32 * dt;
       this.pulse += p("pulse") * dt;
       this.ringspin += ring * 1.2 * dt;
@@ -675,7 +677,7 @@ void main() {
       const flash = sd >= 0 && sd < 1.7 ? smooth(sd / 0.18) * Math.exp(-Math.max(0, sd - 0.18) / 0.35) : 0;
       const R = S * 0.24 * (1 + 0.02 * breathe + 0.1 * amp + pop + 0.04 * heat - 0.05 * flash);
       const C = S / 2;
-      const pitch = 0.42 + 0.12 * Math.sin(th);
+      const pitch = 0.42 + 0.12 * Math.sin(th) + (f.tilt || 0);
       const phi = TAU * this.field;
       const acc = this.target("acc", S, S);
       const h = Math.max(2, S >> 1), q = Math.max(1, S >> 2);

@@ -3,4 +3,5 @@
 - Each game can have its own volume, apps and coach mode. Set them in Settings, Game setups, or say "set up this game".
 - New coach modes: Combat, Strategy and Exploration.
 - Pilot mode: say "pilot mode on", then "click" and the name of a button, or "scroll down". It works in Windows and apps, never in games. Move your mouse to stop him.
+- JARVIS feels alive: his orb follows your mouse, rests while you're away and glows when your PC runs hot. He greets you when you return and remembers your last game. Turn it off in Settings, Voice and Look.
 - Wallpaper Engine and other Steam tools no longer count as games.
