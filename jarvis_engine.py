@@ -15,6 +15,7 @@ import jarvis_sessions
 import jarvis_update
 import jarvis_v3
 import jarvis_vision
+import jarvis_warnings
 from jarvis_coach import COACH
 from jarvis_remote import REMOTE
 
@@ -88,11 +89,12 @@ class Engine:
         self.overlay_enabled = bool(settings.get("overlay", True))
         self.look_hotkey = settings.get("look_hotkey", "f8")
         self.session_spoken = bool(settings.get("session_spoken", True))
+        self.warnings = jarvis_warnings.Warnings(settings, changed=lambda state: self.q.put(("warning_settings", state)))
         self.tracker = jarvis_sessions.Tracker(on_end=lambda session: self.q.put(("session", session)))
         COACH.set(False)  # it only ever starts when asked
         COACH.say, COACH.busy, COACH.tell = self.coach_say, self.is_busy, print_line
         COACH.changed = lambda: self.q.put(("call", self.show_coach))
-        jarvis_vision.ON_LOOK = lambda look: self.q.put(("call", lambda: self.show_look(look)))
+        jarvis_vision.ON_LOOK = lambda look: self.q.put(("call", lambda: (self.warnings.saw(look), self.show_look(look))))
         REMOTE.ask = lambda text, run: self.call(self.ask, text, run)
         REMOTE.status = lambda: {"activity": self.doing()}
         REMOTE.changed = lambda: self.q.put(("call", self.show_remote))
@@ -143,6 +145,7 @@ class Engine:
     def show_alert(self): pass
     def show_look(self, look): pass               # he looked at the screen
     def show_coach(self): pass                    # Live Coach changed
+    def show_warning_settings(self, state): pass   # warning voice/settings changes
     def show_remote(self): pass                   # the phone remote or its phones changed
     def show_update(self):                        # self.updates changed
         u = self.updates
@@ -217,7 +220,7 @@ class Engine:
 
     def command(self, text, overlay=False, run=None):
         print(f"You: {text}")
-        res = (run or jarvis.handle)(text)
+        res = self.call(self.warnings.handle, text, self.metrics_snapshot) or (run or jarvis.handle)(text)
         if res is None:
             jarvis.say("Goodbye.")
             self.q.put(("quit",))
@@ -663,6 +666,9 @@ class Engine:
             self.metrics_snapshot = args[0]
             self.show_metrics(args[0])
             self.tracker.feed(args[0])
+            self.warnings.deliver(self, args[0])
+        elif kind == "warning_settings":
+            self.show_warning_settings(args[0])
         elif kind == "session":
             self.give_report(args[0])
         elif kind == "coach_says":
