@@ -78,6 +78,9 @@ PAUSE = 0.5  # seconds of silence that ends your sentence (lower = replies soone
 _CACHE = {}
 _REC = {"r": None, "src": None}
 CANCEL = threading.Event()  # set to stop a listen() that is waiting for you to speak
+SPEAKING = threading.Event()  # set while Jarvis is talking (the wake word ignores audio then)
+STOP_SPEAKING = threading.Event()  # set to cut the current reply short
+MICROPHONE = ""  # saved microphone name; empty = Windows default
 
 
 # ------------------------------------------------------------------ VOICE
@@ -90,6 +93,9 @@ def _play_mp3(path):
         pygame.mixer.music.load(path)
         pygame.mixer.music.play()
         while pygame.mixer.music.get_busy():
+            if STOP_SPEAKING.is_set():
+                pygame.mixer.music.stop()
+                break
             pygame.time.wait(40)
         pygame.mixer.music.unload()
         return
@@ -168,7 +174,8 @@ def _speak_neural(text):
             return
         first = False
         try:
-            _play_mp3(item)
+            if not STOP_SPEAKING.is_set():
+                _play_mp3(item)
         finally:
             try:
                 os.remove(item)
@@ -195,7 +202,7 @@ def _speak_fallback(text):
         engine.runAndWait()
 
 
-def speak(text):
+def _speak(text):
     global _warned
     clean = re.sub(r"[\[\]\*_>#]", " ", text)[:2500]
     try:
@@ -209,6 +216,15 @@ def speak(text):
         _speak_fallback(clean)
     except Exception as e:
         print(f"(I can't speak out loud: {e}. Replies will be text only.)")
+
+
+def speak(text):
+    STOP_SPEAKING.clear()
+    SPEAKING.set()
+    try:
+        _speak(text)
+    finally:
+        SPEAKING.clear()
 
 
 def say(display, spoken=None):
@@ -243,7 +259,7 @@ def load_settings():
     API keys are deliberately NOT migrated from legacy project folders. Add a fresh
     key in Settings after rotating any key that was previously shared in a ZIP.
     """
-    global STEAM_PROFILE, REGION, VOICE, API_KEY, AI_MODEL, HOTKEY
+    global STEAM_PROFILE, REGION, VOICE, API_KEY, AI_MODEL, HOTKEY, MICROPHONE
     try:
         d = json.loads(SETTINGS.read_text(encoding="utf-8"))
     except Exception:
@@ -261,6 +277,7 @@ def load_settings():
     STEAM_PROFILE = d.get("steam_profile", STEAM_PROFILE)
     REGION = d.get("region", REGION)
     HOTKEY = d.get("hotkey", HOTKEY)
+    MICROPHONE = d.get("microphone", MICROPHONE)
     VOICE = d.get("voice", VOICE)
     AI_MODEL = d.get("ai_model", AI_MODEL)
     API_KEY = d.get("groq_api_key") or os.environ.get("GROQ_API_KEY", "") or API_KEY
@@ -779,6 +796,23 @@ def handle(cmd):
     return ask_ai(re.sub(r"^(hey |ok )?jarvis[,.]?\s*", "", cmd.strip(), flags=re.I) or cmd)
 
 
+def _mic_index(sr):
+    """PyAudio index of the saved microphone, or None for the Windows default."""
+    if not MICROPHONE:
+        return None
+    pa = sr.Microphone.get_pyaudio().PyAudio()
+    try:
+        api = pa.get_default_host_api_info()
+        for n in range(api["deviceCount"]):
+            dev = pa.get_device_info_by_host_api_device_index(api["index"], n)
+            if dev["name"] == MICROPHONE and dev["maxInputChannels"] > 0:
+                return dev["index"]
+    finally:
+        pa.terminate()
+    print(f"(microphone '{MICROPHONE}' was not found, using the Windows default)")
+    return None
+
+
 def _mic():
     import speech_recognition as sr
     if _REC["r"] is None:
@@ -786,14 +820,44 @@ def _mic():
         r.pause_threshold = PAUSE
         r.non_speaking_duration = min(0.3, PAUSE)
         r.dynamic_energy_threshold = True
-        src = sr.Microphone()
+        src = sr.Microphone(device_index=_mic_index(sr))
         src.__enter__()  # keep the microphone open so it is ready instantly
         r.adjust_for_ambient_noise(src, 0.4)  # calibrate once, not every time
         _REC.update(r=r, src=src)
     return _REC["r"], _REC["src"]
 
 
-def listen():
+def reset_mic():
+    """Close the microphone so the next listen() opens it again (changed or unplugged)."""
+    src = _REC["src"]
+    _REC.update(r=None, src=None)
+    if src is not None:
+        try:
+            src.__exit__(None, None, None)
+        except Exception:
+            pass
+
+
+def warm_mic():
+    """Open and calibrate the microphone early, so the first command is not cut off."""
+    try:
+        _mic()
+    except Exception:
+        reset_mic()  # listen() reports the problem when it is actually needed
+
+
+def listen(max_wait=None):
+    """Record one sentence. Returns ("", None) if cancelled or nobody speaks within max_wait seconds.
+
+    Clear CANCEL before calling; setting it stops the wait."""
+    try:
+        return _listen(max_wait)
+    except Exception:
+        reset_mic()  # an unplugged microphone must not stay broken until a restart
+        raise
+
+
+def _listen(max_wait):
     r, src = _mic()
     try:  # throw away anything recorded while Jarvis was talking
         ps = src.stream.pyaudio_stream
@@ -803,19 +867,24 @@ def listen():
     except Exception:
         pass
     import speech_recognition as sr
-    CANCEL.clear()
     print("(listening...)")
     audio = None
+    deadline = None if max_wait is None else time.monotonic() + max_wait
     while not CANCEL.is_set():
         try:
             audio = r.listen(src, timeout=2, phrase_time_limit=10)
             break
         except sr.WaitTimeoutError:
+            if deadline is not None and time.monotonic() >= deadline:
+                break
             continue  # nobody spoke yet; keep waiting unless cancelled
-    if audio is None:
-        return "", None  # cancelled
+    if audio is None or CANCEL.is_set():
+        return "", None  # cancelled, or nobody spoke
     try:
         return r.recognize_google(audio), audio
+    except sr.RequestError as e:
+        print(f"(speech recognition needs the internet and could not be reached: {e})")
+        return "", audio
     except Exception:
         return "", audio
 

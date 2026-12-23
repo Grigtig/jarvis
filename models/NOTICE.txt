@@ -1,0 +1,4 @@
+Models from openWakeWord v0.5.1 (https://github.com/dscripka/openWakeWord).
+hey_jarvis_v0.1.onnx: Creative Commons BY-NC-SA 4.0 (non-commercial use only).
+melspectrogram.onnx, embedding_model.onnx: feature models from the same release;
+the speech embedding model is by Google, Apache 2.0.

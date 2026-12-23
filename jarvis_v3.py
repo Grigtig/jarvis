@@ -4,8 +4,12 @@ Optional integrations fail closed and never execute arbitrary shell commands.
 from __future__ import annotations
 
 import csv
+import io
 import json
+import math
 import os
+import platform
+import queue
 import re
 import shutil
 import subprocess
@@ -14,6 +18,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import wave
 from pathlib import Path
 
 try:
@@ -519,62 +524,214 @@ def set_startup(enabled, executable=None):
     return True, "Windows startup updated."
 
 
+def model_dir():
+    """Folder with the bundled wake-word models (works from source and inside the EXE)."""
+    base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base, "models")
+
+
+def load_wake_model():
+    """Loads the bundled "Hey Jarvis" model. openwakeword itself installs without any models."""
+    folder = model_dir()
+    paths = [os.path.join(folder, n) for n in
+             ("hey_jarvis_v0.1.onnx", "melspectrogram.onnx", "embedding_model.onnx")]
+    missing = [os.path.basename(x) for x in paths if not os.path.isfile(x)]
+    if missing:
+        raise RuntimeError(f"model files missing from {folder}: {', '.join(missing)}")
+    from openwakeword.model import Model
+    return Model(wakeword_models=[paths[0]], melspec_model_path=paths[1],
+                 embedding_model_path=paths[2], inference_framework="onnx")
+
+
+def list_microphones():
+    """Names of the input devices on the default audio system (the one speech recognition uses too)."""
+    import sounddevice as sd
+    api = sd.query_hostapis(sd.default.hostapi)
+    names = []
+    for index in api["devices"]:
+        dev = sd.query_devices(index)
+        if dev["max_input_channels"] > 0 and dev["name"] not in names:
+            names.append(dev["name"])
+    return names
+
+
+def find_microphone(name):
+    """sounddevice index for a saved microphone name, or None for the Windows default."""
+    if not name:
+        return None
+    import sounddevice as sd
+    for index in sd.query_hostapis(sd.default.hostapi)["devices"]:
+        dev = sd.query_devices(index)
+        if dev["name"] == name and dev["max_input_channels"] > 0:
+            return index
+    return None
+
+
 class WakeWordListener:
-    """Optional local openWakeWord detector. Requires openwakeword + sounddevice."""
-    def __init__(self, on_wake, on_status=None, threshold=0.55):
+    """Local "Hey Jarvis" detector (openWakeWord). Runs until stop(), also after a detection.
+
+    is_muted() is checked on every 80 ms of audio. While it is true (JARVIS is talking, or a
+    command is being recorded) audio is thrown away, so JARVIS cannot wake himself.
+    """
+    BLOCK = 1280          # 80 ms at 16 kHz
+    MUTE_TAIL = 0.5       # keep ignoring audio this long after JARVIS stops talking
+    COOLDOWN = 1.5        # one "Hey Jarvis" must not trigger twice
+    SILENT_STREAM = 3.0   # no audio at all for this long means the microphone went away
+
+    def __init__(self, on_wake, on_status=None, threshold=0.55, microphone="", is_muted=None):
         self.on_wake = on_wake
-        self.on_status = on_status or (lambda _s: None)
+        self.on_status = on_status or (lambda _state, _message: None)
         self.threshold = threshold
+        self.microphone = microphone
+        self.is_muted = is_muted or (lambda: False)
+        self.retry_delay = 3.0
         self._stop = threading.Event()
         self._thread = None
-        self._stream = None
         self.available = False
 
     def start(self):
         if self._thread and self._thread.is_alive():
             return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="JarvisWakeWord", daemon=True)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, args=(self._stop,), name="JarvisWakeWord", daemon=True)
         self._thread.start()
 
     def stop(self):
         self._stop.set()
-        try:
-            if self._stream:
-                self._stream.stop(); self._stream.close()
-        except Exception:
-            pass
-        self._stream = None
 
-    def _run(self):
+    def _status(self, stop, state, message):
+        if not stop.is_set():  # a stopped listener must not overwrite its replacement's status
+            self.on_status(state, message)
+
+    def _run(self, stop):
+        self._status(stop, "starting", "Wake word starting...")
         try:
-            import numpy as np
-            import sounddevice as sd
-            from openwakeword.model import Model
-            model = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
-            self.available = True
-            self.on_status("Wake word active: say Hey Jarvis")
-            block = 1280  # 80 ms at 16 kHz
-            while not self._stop.is_set():
-                try:
-                    with sd.InputStream(samplerate=16000, channels=1, dtype="int16", blocksize=block) as stream:
-                        self._stream = stream
-                        while not self._stop.is_set():
-                            audio, overflow = stream.read(block)
-                            if overflow:
-                                continue
-                            pred = model.predict(np.squeeze(audio))
-                            score = max((float(v) for v in pred.values()), default=0.0)
-                            if score >= self.threshold:
-                                model.reset()
-                                self.on_status("Wake word detected")
-                                self.on_wake()
-                                # The GUI stops this listener while speech recognition uses the mic.
-                                while not self._stop.wait(0.2):
-                                    break
-                                return
-                except Exception as e:
-                    self.on_status(f"Wake word unavailable: {e}")
-                    return
+            model = load_wake_model()
+            import sounddevice  # noqa: F401
         except Exception as e:
-            self.on_status(f"Wake word unavailable. Install optional voice components: {e}")
+            self._status(stop, "error", f"Wake word could not start: {e}")
+            return
+        while not stop.is_set():
+            try:
+                self._listen(stop, model)
+            except Exception as e:
+                self.available = False
+                self._status(stop, "error", f"Wake word microphone problem: {e}. Trying again.")
+                stop.wait(self.retry_delay)
+        self.available = False
+
+    def _listen(self, stop, model):
+        import numpy as np
+        import sounddevice as sd
+        device = find_microphone(self.microphone)
+        blocks = queue.Queue(maxsize=50)
+
+        def callback(indata, _frames, _time, _status):
+            try:
+                blocks.put_nowait(indata.copy())
+            except queue.Full:
+                pass
+
+        with sd.InputStream(samplerate=16000, channels=1, dtype="int16", blocksize=self.BLOCK,
+                            device=device, callback=callback):
+            note = ""
+            if self.microphone and device is None:
+                note = f" ('{self.microphone}' was not found, using the Windows default microphone)"
+            self.available = True
+            self._status(stop, "ready", "Wake word ready: say Hey Jarvis" + note)
+            model.reset()
+            quiet_until = 0.0
+            was_muted = False
+            while not stop.is_set():
+                try:
+                    audio = blocks.get(timeout=self.SILENT_STREAM)
+                except queue.Empty:
+                    raise RuntimeError("no sound is arriving from the microphone")
+                now = time.monotonic()
+                if self.is_muted():
+                    was_muted = True
+                    quiet_until = now + self.MUTE_TAIL
+                    continue
+                if now < quiet_until:
+                    continue
+                if was_muted:
+                    model.reset()
+                    was_muted = False
+                scores = model.predict(np.squeeze(audio))
+                if max((float(v) for v in scores.values()), default=0.0) >= self.threshold:
+                    model.reset()
+                    quiet_until = now + self.COOLDOWN
+                    if not stop.is_set():
+                        self.on_wake()
+
+
+def play_activation_sound():
+    """Two short rising tones, played to the end so the recording does not contain them."""
+    import array
+    rate, samples = 44100, array.array("h")
+    for freq in (880, 1320):
+        n = int(rate * 0.07)
+        for i in range(n):
+            fade = min(1.0, i / 400, (n - i) / 400)
+            samples.append(int(9000 * fade * math.sin(2 * math.pi * freq * i / rate)))
+    if platform.system() == "Windows":
+        import winsound
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+            w.writeframes(samples.tobytes())
+        winsound.PlaySound(buf.getvalue(), winsound.SND_MEMORY)
+    else:
+        import numpy as np
+        import sounddevice as sd
+        sd.play(np.array(samples, dtype="int16"), rate, blocking=True)
+
+
+def voice_check(settings=None):
+    """Checks each part of voice input and returns a plain-text report. Records nothing."""
+    settings = settings or {}
+    lines = ["JARVIS voice check"]
+
+    def check(name, fn):
+        try:
+            lines.append(f"[OK]   {name}: {fn()}")
+        except Exception as e:
+            lines.append(f"[FAIL] {name}: {type(e).__name__}: {e}")
+
+    def model():
+        import numpy as np
+        m = load_wake_model()
+        m.predict(np.zeros(1280, dtype=np.int16))
+        return "Hey Jarvis model loaded and running"
+
+    def mics():
+        names = list_microphones()
+        if not names:
+            raise RuntimeError("Windows reports no microphone")
+        return ", ".join(names)
+
+    def stream():
+        import sounddevice as sd
+        got = threading.Event()
+        with sd.InputStream(samplerate=16000, channels=1, dtype="int16", blocksize=1280,
+                            device=find_microphone(settings.get("microphone", "")),
+                            callback=lambda *_a: got.set()):
+            if not got.wait(3):
+                raise RuntimeError("opened, but no sound arrived")
+        return "microphone opens at 16 kHz and delivers sound"
+
+    def recogniser():
+        import pyaudio  # noqa: F401
+        import speech_recognition  # noqa: F401
+        return "SpeechRecognition and PyAudio installed"
+
+    def hotkey():
+        import keyboard  # noqa: F401
+        return f"keyboard add-on installed, hotkey is {settings.get('hotkey', 'not set')}"
+
+    check("Wake word model", model)
+    check("Microphones", mics)
+    check("Microphone stream", stream)
+    check("Speech recognition", recogniser)
+    check("Global hotkey", hotkey)
+    return "\n".join(lines)

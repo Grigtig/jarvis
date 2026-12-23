@@ -1,5 +1,44 @@
-J.A.R.V.I.S 4.0 - COMPATIBILITY UPGRADE
-======================================
+J.A.R.V.I.S 4.1 - WAKE WORD AND HOTKEY FIX
+==========================================
+
+WHAT CHANGED IN 4.1
+-------------------
+- "Hey Jarvis" can now start. Its model files were never installed; they are
+  now in the models folder and are packed into the EXE. Detection is local.
+- It keeps listening after each command, and recovers if the microphone is
+  unplugged or busy.
+- It ignores audio while JARVIS talks or records, so he cannot wake himself.
+- The hotkey and "Hey Jarvis" both work at once. Either one used while JARVIS
+  is busy is remembered. The hotkey also cuts a spoken reply short.
+- Holding the hotkey down no longer starts and then cancels listening.
+- Voice chat no longer switches the wake word off.
+- Listening stops by itself if you say nothing (8 seconds after "Hey Jarvis",
+  15 after the hotkey). Voice chat waits until you cancel.
+- The sidebar is slimmer, so every switch stays visible in a small window.
+- New Voice button: microphone, trigger level and activation sound.
+- "Hey Jarvis" is switched on once when you first run 4.1. Untick it to turn
+  it off; it then stays off.
+
+FIRST RUN OF 4.1
+----------------
+1. Extract the whole ZIP to a new folder and run "Install Jarvis.bat".
+2. Run "Check Voice.bat". Every line should say [OK].
+3. Run "Start Jarvis.bat". "Hey Jarvis" in the sidebar should turn blue with
+   a tick. A red ! means it failed; the full reason is in the chat panel.
+4. Say "Hey Jarvis", wait for the two tones, then speak.
+5. If he misses you, lower the trigger level under Voice. If he wakes by
+   mistake, raise it.
+6. When that works, run "Build Jarvis EXE.bat", then "Check Voice.bat" again.
+
+LIMITS: turning your command into text still uses Google's online service, so
+it needs the internet. If a game runs as administrator, Windows may hide key
+presses from JARVIS unless JARVIS also runs as administrator.
+The "Hey Jarvis" model is licensed for non-commercial use only.
+
+TESTS (optional): python -m pip install pytest, then python -m pytest tests
+
+ABOUT 4.0
+---------
 
 This package upgrades the previous JARVIS 3.0 project (jarvis.py, jarvis_v3.py,
 jarvis_gui.py). It preserves the 3.0 wake word, voice-chat mode, global hotkey,

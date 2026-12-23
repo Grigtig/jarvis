@@ -6,7 +6,7 @@ _icon_path = os.path.join(_spec_dir, 'Jarvis.ico')
 _icon = _icon_path if os.path.isfile(_icon_path) else None
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
-datas = []
+datas = [(os.path.join(_spec_dir, 'models'), 'models')]
 binaries = []
 hiddenimports = ['edge_tts', 'speech_recognition', 'keyboard', 'psutil',
                 'pystray', 'sounddevice', 'openwakeword', 'onnxruntime', 'PIL', 'winreg', 'jarvis4_core', 'pytesseract', 'winotify', 'paho.mqtt.publish', 'obsws_python']

@@ -6,7 +6,7 @@ psutil
 pystray
 Pillow
 sounddevice
-openwakeword
+openwakeword==0.6.0
 onnxruntime
 pyinstaller
 pytesseract

@@ -35,6 +35,12 @@ echo Cleaning previous build files...
 if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
 
+if not exist "%~dp0models\hey_jarvis_v0.1.onnx" (
+  echo The models folder is missing. Extract the whole ZIP again, then rerun this file.
+  pause
+  exit /b 1
+)
+
 echo.
 echo Checking application icon...
 set "ICON_ARGS="
@@ -49,6 +55,7 @@ if exist "%~dp0Jarvis.ico" (
 echo.
 echo Compiling JARVIS.exe. This may take several minutes...
 python -m PyInstaller --noconfirm --clean --onefile --windowed --name Jarvis --specpath build %ICON_ARGS% ^
+  --add-data "%~dp0models;models" ^
   --collect-all speech_recognition ^
   --collect-all edge_tts ^
   --collect-all pygame ^
