@@ -21,6 +21,8 @@ LOCAL_INPUT = ContextVar("pilot_local_input", default=False)
 IDLE_SECONDS = 120
 MAX_STEPS = 3
 JOB_SECONDS = 90
+SPEECH_NOTE = "Saying stop won't work until Windows English speech is installed. Move your mouse or press Escape to stop me."
+GENERIC = re.compile(r"(?:ok(?:ay)?|yes|confirm|continue|next|proceed|allow|apply|finish|done|accept|agree|submit|save|update|enable|turn on|start|run|go ahead)", re.I)
 RISK = re.compile(r"\b(buy|purchase|pay|payment|checkout|order|subscribe|delete|erase|remove|uninstall|send|submit|post|publish|install|download|sign out|log out|accept|agree|terms|shut ?down|restart|reset|format)\b", re.I)
 PRIVATE = re.compile(r"\b(password|passcode|pin code|sign in|log in|login|bank(?:ing)?|payment|credit card|debit card|card number|account number|security|windows defender|user account control|credential|authentication|verification code|wallet|checkout|paypal|transfer money)\b", re.I)
 
@@ -116,9 +118,12 @@ def picture_target(raw, window, size):
 
 class Pilot:
     """Small public interface: handle(local text), set(on), stop(), public(), close()."""
-    def __init__(self, changed=lambda: None, desktop=None, clock=time.monotonic):
+    def __init__(self, changed=lambda: None, desktop=None, clock=time.monotonic, notice=lambda message: None):
         self.changed, self.desktop, self.clock = changed, desktop, clock
-        self.on = self.moving = False
+        self.on = self.moving = self.active = False
+        self.notice = notice
+        self.speech_note = ""
+        self.speech_warned = False
         self.cancel = threading.Event()
         self.last_use = clock()
         self.generation = 0
@@ -147,27 +152,63 @@ class Pilot:
             if os.name != "nt":
                 return False
             self.desktop = WindowsDesktop()
-        try:
-            self.desktop.watch(lambda: self.on and self.stop())
-        except Exception as error:
-            self.last_error = str(error) if isinstance(error, Refuse) else "Pilot mode could not start safely."
-            self.stop()
-            return False
         self.cancel.clear()
         self.on, self.last_use = True, self.clock()
-        self.last_error = ""
+        self.last_error = self.speech_note = ""
+        self.speech_warned = False
+        # Idle opt-in has no mouse/keyboard hook. Speech is optional for typed use.
+        if hasattr(self.desktop, "enable"):
+            try:
+                ready = self.desktop.enable(self.stop, self._speech_lost)
+            except Exception:
+                ready = False
+            if not ready:
+                self.speech_note = SPEECH_NOTE
+                self.speech_warned = True
         self.changed()
         return True
 
-    def stop(self):
-        self.cancel.set()  # checked between every injected movement and button event
+    def _speech_lost(self):
+        if not self.on:
+            return
+        self._signal(False)
+        self.speech_note = SPEECH_NOTE
+        if not self.speech_warned:
+            self.speech_warned = True
+            self.notice(SPEECH_NOTE)
+
+    def _signal(self, off):
+        """Called by native hooks: only cancel and release here, cleanup elsewhere."""
+        if not off and (not self.active or self.pending is not None):
+            return
+        self.cancel.set()
         self.generation += 1
-        self.on, self.moving = False, False
-        self.pending = None
+        if off:
+            self.on, self.pending = False, None
+        if hasattr(self.desktop, "interrupt"):
+            self.desktop.interrupt()
+        if self.desktop:
+            self.desktop.release()
+        ticket = self.desktop.hook_ticket() if hasattr(self.desktop, "hook_ticket") else None
+        generation = self.generation
+        def cleanup():
+            if hasattr(self.desktop, "unwatch"):
+                self.desktop.unwatch(ticket)
+            if off and not self.on and generation == self.generation and hasattr(self.desktop, "pause"):
+                self.desktop.pause()
+            self.changed()
+        threading.Thread(target=cleanup, daemon=True, name="PilotStopCleanup").start()
+
+    def stop(self):
+        self.cancel.set()
+        self.generation += 1
+        self.on, self.moving, self.pending = False, False, None
         if self.desktop:
             if hasattr(self.desktop, "interrupt"):
                 self.desktop.interrupt()
             self.desktop.release()
+            if hasattr(self.desktop, "unwatch"):
+                self.desktop.unwatch()
             if hasattr(self.desktop, "pause"):
                 self.desktop.pause()
         self.changed()
@@ -189,7 +230,9 @@ class Pilot:
             self.stop()
             return "Pilot mode off."
         if c in ("pilot mode on", "pilot on"):
-            return "Pilot mode on. Move your mouse or press Escape to stop." if self.set(True) else self.last_error or "Pilot mode needs Windows and access to your mouse."
+            if self.on:
+                return "Pilot mode is already on."
+            return ("Pilot mode on. " + (self.speech_note or "Moving your mouse stops an action. Escape or saying stop turns pilot mode off.")).strip() if self.set(True) else self.last_error or "Pilot mode needs Windows and access to your mouse."
         if not self.on:
             return None
         # Only our own pending question is answered here. Other confirmations keep working.
@@ -218,7 +261,7 @@ class Pilot:
             try:
                 self.last_use = self.clock()
                 generation = self.generation
-                return self._run(plan, generation, self.clock() + JOB_SECONDS)
+                return self._job(plan, generation, self.clock() + JOB_SECONDS)
             finally:
                 self.lock.release()
         except Refuse as e:
@@ -226,6 +269,23 @@ class Pilot:
         except Exception:
             self.stop()
             return "I couldn't safely control that window. Pilot mode off."
+
+    def _job(self, plan, generation, deadline, approved=None):
+        if not self.on or generation != self.generation:
+            return "Stopped."
+        self.cancel.clear()
+        self.active = True
+        try:
+            self.desktop.watch(lambda: self._signal(False), lambda: self._signal(True))
+            if approved:
+                self._check(approved[0], generation, deadline)
+            return self._run(plan, generation, deadline, approved)
+        finally:
+            if hasattr(self.desktop, "unwatch"):
+                self.desktop.unwatch()
+            self.active = self.moving = False
+            self.desktop.release()
+            self.changed()
 
     def _check(self, window, generation, deadline):
         if self.cancel.is_set() or not self.on or generation != self.generation:
@@ -289,7 +349,7 @@ class Pilot:
                     self._check(window, generation, deadline)
                     if PRIVATE.search(target.name) or PRIVATE_CONTENT.search(target.context):
                         raise Refuse("Please handle private or security screens yourself.")
-                    if action != "move" and (target.picture or not target.name or re.search(r"\b(close|exit|quit)\b", target.name, re.I) or RISK.search(target.name + " " + target.context)):
+                    if action != "move" and (target.picture or not target.name or re.search(r"\b(close|exit|quit)\b", target.name, re.I) or RISK.search(target.name) or GENERIC.fullmatch(target.name.strip())):
                         if approved != (window, target, action):
                             description = target.name or name
                             x, y = target.point
@@ -301,11 +361,10 @@ class Pilot:
                                 if not LOCAL_INPUT.get():
                                     return "Only you at this PC can approve a pilot action."
                                 try:
-                                    self._check(w, generation, deadline)
                                     if not self.lock.acquire(blocking=False):
                                         return "Please ask again."
                                     try:
-                                        return self._run(rest, generation, deadline, (w, t, a))
+                                        return self._job(rest, generation, deadline, (w, t, a))
                                     finally:
                                         self.lock.release()
                                 except Refuse as e:
@@ -419,7 +478,9 @@ class WindowsDesktop:
         self.held = set()
         self.event_lock = threading.RLock()
         self.interrupted = threading.Event()
-        self.stopped = lambda: None
+        self.moved = self.escaped = self.speech_stop = self.speech_lost = lambda: None
+        self.speech_expected = False
+        self.hooks = []
         self.safety_cache = None
         self.speech = None
 
@@ -604,12 +665,20 @@ class WindowsDesktop:
     def interrupt(self):
         self.interrupted.set()
 
-    def watch(self, stopped):
-        self.interrupted.clear()
-        self.stopped=stopped
-        if self.thread and self.thread.is_alive():
+    def enable(self, stopped, lost):
+        self.speech_stop, self.speech_lost = stopped, lost
+        try:
             self._speech_watch()
-            return
+            return True
+        except Exception:
+            self.speech_expected = False
+            self.pause()
+            return False
+
+    def watch(self, moved, escaped):
+        self.unwatch()
+        self.interrupted.clear()
+        self.moved, self.escaped = moved, escaped
         ready=threading.Event(); result=[]
         def loop():
             w=self.w
@@ -620,17 +689,18 @@ class WindowsDesktop:
             callback=ctypes.WINFUNCTYPE(ctypes.c_ssize_t,ctypes.c_int,w.WPARAM,w.LPARAM)
             def mouse(n,msg,data):
                 if n>=0 and msg in (0x200,0x201,0x204,0x207,0x20a) and not ctypes.cast(data,ctypes.POINTER(MouseHook)).contents.flags & 1:
-                    self.stopped()
+                    self.moved()
                 return self.u.CallNextHookEx(None,n,msg,data)
             def key(n,msg,data):
                 if n>=0 and msg in (0x100,0x104) and ctypes.cast(data,ctypes.POINTER(KeyHook)).contents.vk==27:
-                    self.stopped()
+                    self.escaped()
                 return self.u.CallNextHookEx(None,n,msg,data)
             m,k=callback(mouse),callback(key)
             self.thread_id=self.k.GetCurrentThreadId()
             # Create the message queue before advertising readiness.
             message=w.MSG(); self.u.PeekMessageW(ctypes.byref(message),None,0,0,0)
             hooks=[self.u.SetWindowsHookExW(14,m,self.k.GetModuleHandleW(None),0),self.u.SetWindowsHookExW(13,k,self.k.GetModuleHandleW(None),0)]
+            self.hooks = hooks
             result.append(all(hooks)); ready.set()
             try:
                 if all(hooks):
@@ -639,15 +709,28 @@ class WindowsDesktop:
             finally:
                 for h in hooks:
                     if h: self.u.UnhookWindowsHookEx(h)
+                self.hooks = []
         self.thread=threading.Thread(target=loop,daemon=True,name="PilotStopHook"); self.thread.start()
         if not ready.wait(3) or not result[0]:
             raise Refuse("I can't watch for your stop signal.")
-        self._speech_watch()
+
+    def hook_ticket(self):
+        return self.thread, self.thread_id
+
+    def unwatch(self, ticket=None):
+        thread, ident = ticket if ticket else (self.thread, self.thread_id)
+        if thread and thread.is_alive():
+            if ident:
+                self.u.PostThreadMessageW(ident,0x12,0,0)
+            if thread is not threading.current_thread():
+                thread.join(2)
+        if self.thread is thread and (not thread or not thread.is_alive()):
+            self.thread, self.thread_id = None, None
 
     def _speech_watch(self):
         """Windows' built-in offline recognizer gets ONLY the word stop, never a job.
 
-        Fail closed when Windows has no English speech pack/default microphone.
+        Typed pilot use remains available without an English speech pack/microphone.
         Keeping this separate from normal transcription prevents a spoken stop
         being queued behind the mouse job or sent to the chat model.
         """
@@ -670,6 +753,7 @@ while($true) {
 }
 '''
         encoded=base64.b64encode(code.encode("utf-16-le")).decode()
+        self.speech_expected = True
         self.speech=subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-EncodedCommand",encoded],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,creationflags=0x08000000)
         ready=threading.Event(); ok=[]
         process=self.speech
@@ -681,23 +765,21 @@ while($true) {
                 elif word=="STOP":
                     import jarvis
                     if not jarvis.SPEAKING.is_set():
-                        self.stopped()  # never recognise JARVIS's own reply as Ethan
+                        self.speech_stop()  # never recognise JARVIS's own reply as Ethan
             ready.set()
-            if ok:
-                self.stopped()  # losing the stop microphone must stop the pilot too
+            if ok and self.speech is process and self.speech_expected:
+                self.speech_lost()
         threading.Thread(target=read,daemon=True,name="PilotSpokenStop").start()
         if not ready.wait(6) or not ok:
             process.kill(); process.wait()
             raise Refuse("Pilot mode needs Windows English voice recognition and a working default microphone.")
 
     def pause(self):
+        self.speech_expected = False
         if self.speech and self.speech.poll() is None:
             self.speech.kill()  # never wait inside a low-level input hook
 
     def close(self):
         self.release()
         self.pause()
-        if self.thread_id:
-            self.u.PostThreadMessageW(self.thread_id,0x12,0,0)
-        if self.thread and self.thread is not threading.current_thread():
-            self.thread.join(2)
+        self.unwatch()

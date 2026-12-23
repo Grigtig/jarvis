@@ -18,6 +18,7 @@ import jarvis_v3
 import jarvis_vision
 import jarvis_pilot
 import jarvis_warnings
+import jarvis_lookup
 from jarvis_coach import COACH, MODES
 from jarvis_remote import REMOTE
 
@@ -65,7 +66,7 @@ class Pipe:
 class Engine:
     def __init__(self):
         self.q, self.busy, self.block = queue.Queue(), False, "jarvis"
-        self.pilot = jarvis_pilot.Pilot(changed=lambda: self.q.put(("call", self.show_pilot)))
+        self.pilot = jarvis_pilot.Pilot(changed=lambda: self.q.put(("call", self.show_pilot)), notice=lambda text: self.q.put(("alert", text, True)))
         self.listening, self.hk, self.hotkey = False, None, jarvis.HOTKEY
         self.thinking = False               # the AI is working, as opposed to a built-in command
         self.muted = False
@@ -101,6 +102,7 @@ class Engine:
         COACH.set_mode(settings.get("coach_mode") if isinstance(settings.get("coach_mode"), str) and settings["coach_mode"] in MODES else "general")
         self.setups = jarvis_setups.Manager(jarvis, tell=lambda text: self.q.put(("alert", text, True)))
         jarvis_setups.MANAGER = self.setups
+        jarvis_lookup.ON_SOURCE = lambda source: self.q.put(("call", lambda: getattr(self, "show_source", lambda s: None)(source)))
         REMOTE.ask = lambda text, run: self.call(self.ask, text, run)
         REMOTE.status = lambda: {"activity": self.doing()}
         REMOTE.changed = lambda: self.q.put(("call", self.show_remote))
@@ -211,15 +213,18 @@ class Engine:
     def show_pilot(self):
         state = self.pilot.public()
         if state["on"]:
-            self.show_overlay("msg", "Moving — move your mouse or press Escape to stop." if state["moving"] else "Apps only. Move your mouse or press Escape to stop.")
+            self.show_overlay("msg", "Moving. Move your mouse to cancel this action. Escape turns pilot mode off." if state["moving"] else "Apps only. Move your mouse freely between requests.")
         else:
             self.show_overlay("msg", "Pilot mode off.")
             self.fade_overlay()
 
     def set_pilot(self, on):
+        was_on = self.pilot.on
         result = self.pilot.set(bool(on))
         if on and not result:
             print("(" + (self.pilot.last_error or "Pilot mode needs Windows and access to your mouse.") + ")")
+        if on and not was_on and result and self.pilot.speech_note:
+            self.q.put(("alert", self.pilot.speech_note, True))
         return result
 
     def ask(self, text, run=None):
@@ -250,7 +255,7 @@ class Engine:
         try:
             pilot = getattr(self, "pilot", None)
             answer = pilot.handle(text) if run is None and pilot else None
-            warnings = self.call(self.warnings.handle, text, self.metrics_snapshot) if getattr(self, "warnings", None) else None
+            warnings = self.call(self.warnings.handle, text, self.metrics_snapshot) if answer is None and getattr(self, "warnings", None) else None
             res = (answer, answer) if answer is not None else warnings or (run or jarvis.handle)(text)
         finally:
             jarvis_pilot.LOCAL_INPUT.reset(token)
@@ -282,6 +287,10 @@ class Engine:
 
     def toggle_mic(self):
         """Hotkey / Speak button: start listening, or cancel if already listening."""
+        if jarvis_lookup.ACTIVE.is_set():
+            jarvis_lookup.cancel()
+            jarvis.STOP_SPEAKING.set()
+            return
         if self.recording.is_set():
             jarvis.CANCEL.set()
         else:
@@ -344,7 +353,7 @@ class Engine:
             self.toggle_mic()
 
     def mic(self, max_wait=15):
-        if self.pilot.on and self.pilot.moving:
+        if self.pilot.on and self.pilot.active:
             self.pilot.stop()  # the wake word/hotkey never waits behind a moving mouse
         if self.busy:
             self.listen_pending = True  # dispatch() starts it as soon as JARVIS is free

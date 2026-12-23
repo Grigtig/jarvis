@@ -475,11 +475,20 @@ function buildMenus() {
 function showPilot(p) {
   showSwitch("pilot", p.on);
   $("pilot-status").hidden = !p.on;
-  $("pilot-status").textContent = p.moving ? "Pilot moving — move your mouse or press Escape to stop" : "Pilot mode on — apps only";
+  $("pilot-status").textContent = p.moving ? "Pilot moving. Move your mouse to cancel this action. Escape turns pilot mode off" : "Pilot mode on. Apps only";
 }
 const HANDLERS = {
   pilot(p) { state.pilot = p; showPilot(p); },
   warnings(e) { state.warnings = e.state; showWarnings(); },
+  guide_source({ source }) {
+    const old = document.getElementById("guide-source");
+    if (old) old.remove();
+    if (!source || !/^https?:\/\//i.test(source.url)) return;
+    const button = make("button", { id: "guide-source", className: "text", textContent: `Source: ${source.title}`,
+      title: source.url, onclick: () => api.open_guide_source(source.url) });
+    $("log").append(button);
+    $("log").scrollTop = $("log").scrollHeight;
+  },
   line: addLine,
   question: showQuestion,
   card({ key, text }) { cards[key] = text; if (key === feed) showFeed(); },

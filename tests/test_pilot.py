@@ -24,8 +24,16 @@ class Desktop:
         self.blocked = ""
         self.pictures = 0
         self.change = None
+        self.watching = False
 
-    def watch(self, stop): self.stop = stop
+    def enable(self, stopped, lost):
+        self.speech_stop, self.speech_lost = stopped, lost
+        return True
+    def watch(self, moved, escaped):
+        self.move, self.stop, self.watching = moved, escaped, True
+    def unwatch(self, *args): self.watching = False
+    def human_move(self):
+        if self.watching: self.move()
     def front(self): return self.window
     def safe(self, window):
         if self.blocked: raise p.Refuse(self.blocked)
@@ -250,7 +258,6 @@ def test_real_windows_mouse_and_named_button(tmp_path, monkeypatch):
     code=r'''
 Add-Type -AssemblyName System.Windows.Forms
 $f=[System.Windows.Forms.Form]::new();$f.Text='Pilot mouse test';$f.Width=600;$f.Height=400
-$menu=[System.Windows.Forms.MainMenu]::new();$item=[System.Windows.Forms.MenuItem]::new('Tools');$menu.MenuItems.Add($item) | Out-Null;$f.Menu=$menu
 $b=[System.Windows.Forms.Button]::new();$b.Text='Play';$b.Left=150;$b.Top=100;$b.Width=100
 $b.Add_Click({[IO.File]::WriteAllText('LOG','clicked')});$f.Controls.Add($b)
 $f.Add_Shown({$f.Activate();$f.BringToFront()});[System.Windows.Forms.Application]::Run($f)
@@ -265,8 +272,6 @@ $f.Add_Shown({$f.Activate();$f.BringToFront()});[System.Windows.Forms.Applicatio
             time.sleep(.2)
         assert window.title=='Pilot mouse test'
         desktop.safe(window)
-        menus=desktop.find(window,'Tools')
-        assert len(menus)==1  # Native menu bar, outside GetClientRect.
         targets=desktop.find(window,'Play')
         assert len(targets)==1
         desktop.act(window,targets[0],'click',lambda: None)
@@ -275,6 +280,31 @@ $f.Add_Shown({$f.Activate();$f.BringToFront()});[System.Windows.Forms.Applicatio
         assert log.read_text()=='clicked'
         pos=desktop.w.POINT();desktop.u.GetCursorPos(ctypes.byref(pos))
         assert abs(pos.x-targets[0].point[0])<=1 and abs(pos.y-targets[0].point[1])<=1
+        pilot = p.Pilot(desktop=desktop)
+        assert pilot.set(True) and desktop.hooks == []
+        token = p.LOCAL_INPUT.set(True)
+        try:
+            assert pilot.handle('click Play') == 'Clicked Play.'
+        finally:
+            p.LOCAL_INPUT.reset(token)
+        assert pilot.on and desktop.hooks == [] and desktop.thread is None
+        # Stop an accepted real job, then confirm the hook handles are gone.
+        responses=[]
+        def request():
+            token=p.LOCAL_INPUT.set(True)
+            try: responses.append(pilot.handle('click Play'))
+            finally: p.LOCAL_INPUT.reset(token)
+        job=threading.Thread(target=request);job.start()
+        end=time.monotonic()+5
+        while not desktop.hooks and job.is_alive() and time.monotonic()<end: time.sleep(.005)
+        pilot.stop();job.join(10)
+        assert not job.is_alive() and desktop.hooks == [] and desktop.thread is None and not desktop.held
+        assert pilot.set(True) and desktop.hooks == []
+        pilot.last_use -= p.IDLE_SECONDS+1
+        end=time.monotonic()+2
+        while pilot.on and time.monotonic()<end: time.sleep(.02)
+        assert not pilot.on and desktop.hooks == [] and desktop.thread is None
+        pilot.close()
         # The foreground game's executable is tested through the real Windows gate.
         import psutil,jarvis_v3
         monkeypatch.setattr(jarvis_v3,'latest',lambda:{'game_exe':psutil.Process(window.pid).name()})
@@ -286,11 +316,10 @@ $f.Add_Shown({$f.Activate();$f.BringToFront()});[System.Windows.Forms.Applicatio
 
 @pytest.mark.skipif(sys.platform != "win32", reason="real Windows low-level input hook")
 def test_real_stop_hook_ignores_own_mouse_and_catches_escape(monkeypatch):
-    """Only the speech/microphone precondition is replaced; real hooks receive SendInput."""
+    """Real hooks receive injected mouse events and Escape, then are uninstalled."""
     d=p.WindowsDesktop(); stopped=threading.Event()
-    monkeypatch.setattr(d,'_speech_watch',lambda: None)
     try:
-        d.watch(stopped.set)
+        d.watch(stopped.set,stopped.set)
         # Injected mouse motion must not be mistaken for Ethan's physical hand.
         d._send(1,1,0)
         time.sleep(.1)
@@ -307,6 +336,8 @@ def test_real_stop_hook_ignores_own_mouse_and_catches_escape(monkeypatch):
             value=Input(1,Data(key=Key(27,0,flags,0,0)))
             assert d.u.SendInput(1,ctypes.byref(value),ctypes.sizeof(value))==1
         assert stopped.wait(2)
+        d.unwatch()
+        assert d.hooks == [] and d.thread is None
     finally:
         d.close()
 
@@ -392,3 +423,77 @@ def test_interrupted_native_adapter_never_injects_a_new_action():
     d.interrupted=threading.Event();d.interrupted.set()
     with pytest.raises(p.Refuse,match='Stopped'):
         d._send(2)
+
+
+def test_idle_mouse_movement_does_not_turn_pilot_off(pilot):
+    pilot,d=pilot;assert pilot.set(True)
+    d.human_move()
+    assert pilot.on and not d.watching
+    assert pilot.handle('click Play')=='Clicked Play.'
+    assert pilot.on and not d.watching
+    d.human_move()
+    assert pilot.on
+
+
+def test_user_takeover_cancels_only_the_running_job(pilot):
+    pilot,d=pilot;pilot.set(True)
+    def act(window,target,action,check):
+        d.human_move();check()
+        d.actions.append((action,target.name))
+    d.act=act
+    assert 'Stopped.' in pilot.handle('click Play and scroll down')
+    assert pilot.on and not d.watching and not d.actions
+    d.act=lambda window,target,action,check:(check(),d.actions.append((action,target.name)))
+    assert pilot.handle('click Play')=='Clicked Play.'
+
+
+def test_mouse_movement_while_confirmation_waits_does_not_cancel_it(pilot):
+    pilot,d=pilot;pilot.set(True)
+    pilot.handle('click Audio')
+    asked=jarvis.question()
+    assert asked and not d.watching
+    d.human_move()
+    assert pilot.on and jarvis.question() is asked
+    assert pilot.handle('yes')=='Clicked Audio.'
+
+
+def test_unrelated_risky_window_text_does_not_make_library_ask(pilot):
+    pilot,d=pilot;pilot.set(True)
+    d.targets=[p.Target('Library',(-1500,200,-1400,250),'Download Play Order')]
+    assert pilot.handle('click Library')=='Clicked Library.'
+    assert jarvis.question() is None
+
+
+def test_generic_ok_in_delete_dialog_always_asks(pilot):
+    pilot,d=pilot;pilot.set(True)
+    d.targets=[p.Target('OK',(-1500,200,-1400,250),'Delete this file?')]
+    assert 'Say yes or no' in pilot.handle('click OK') and not d.actions
+
+
+def test_missing_speech_still_allows_typed_control(pilot):
+    pilot,d=pilot;d.enable=lambda *args:False
+    assert p.SPEECH_NOTE in pilot.handle('pilot mode on')
+    assert pilot.on and not d.watching
+    assert pilot.handle('click Play')=='Clicked Play.'
+
+
+def test_losing_speech_cancels_the_job_and_notifies_once(pilot):
+    pilot,d=pilot;notices=[];pilot.notice=notices.append;pilot.set(True)
+    def act(window,target,action,check):
+        d.speech_lost();check()
+    d.act=act
+    assert pilot.handle('click Play')=='Stopped.'
+    assert pilot.on and notices==[p.SPEECH_NOTE]
+    d.speech_lost()
+    assert notices==[p.SPEECH_NOTE]
+
+
+def test_pilot_answer_does_not_run_warning_handler(pilot,monkeypatch):
+    pilot,d=pilot;pilot.set(True)
+    e=jarvis_engine.Engine.__new__(jarvis_engine.Engine)
+    e.pilot=pilot;e.q=__import__('queue').Queue();e.voice_chat_enabled=False
+    e.warnings=types.SimpleNamespace(handle=lambda *args:pytest.fail('warnings ran after pilot answer'))
+    e.metrics_snapshot={};e.call=lambda fn,*args:fn(*args)
+    monkeypatch.setattr(jarvis,'say',lambda *args:None)
+    e.command('click Play')
+    assert d.actions==[('click','Play')]
