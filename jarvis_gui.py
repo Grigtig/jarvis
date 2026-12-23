@@ -11,6 +11,7 @@ from tkinter import messagebox, scrolledtext, simpledialog, ttk
 
 import jarvis
 import jarvis_ai
+import jarvis_lookup
 import jarvis_single
 import jarvis_update
 import jarvis_v3
@@ -454,6 +455,9 @@ class App(Engine):
         self.log.insert("end", line + "\n", who)
         self.log.see("end")
         self.log.config(state="disabled")
+
+    def show_source(self, source):
+        jarvis_lookup.show_classic_source(self.log, source, CYAN)
 
     def poll(self):
         self.drain()

@@ -185,3 +185,4 @@ input[type=range] { width: 100%; accent-color: var(--accent); background: none; 
 #setup-game { flex: 1; min-width: 0; }
 #setup-volume { flex: 1; }
 #setup-volume-out { min-width: 44px; }
+#guide-source { max-width: 100%; white-space: normal; text-align: left; }

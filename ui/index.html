@@ -95,6 +95,8 @@
   </section>
 
   <section data-tab="Gaming">
+    <button type="button" class="switch" data-switch="game_lookup" role="switch"><span>Look up game guides when I ask</span><i></i></button>
+    <p class="note">Only the game name and search words go online, never pictures, memories or chat. Offline mode blocks lookups. Press Speak or your voice key to cancel.</p>
     <label for="vision-model">Model that looks at your screen</label>
     <select id="vision-model"></select>
     <p class="note" id="vision-note"></p>
@@ -172,7 +174,7 @@
     <p class="note" id="hotkey-help">F2 also works while this window is focused.</p>
     <button type="button" class="switch" data-switch="overlay" role="switch"><span>Show answers on top of games</span><i></i></button>
     <button type="button" class="switch" data-switch="startup" role="switch"><span>Start with Windows</span><i></i></button>
-    <button type="button" class="switch" data-switch="offline" role="switch"><span>Offline mode: never use the Groq backup</span><i></i></button>
+    <button type="button" class="switch" data-switch="offline" role="switch"><span>Offline mode: block online AI and game guides</span><i></i></button>
     <label for="steam">Steam profile name or ID, for wishlist deals</label>
     <input id="steam" autocomplete="off" spellcheck="false">
     <label for="weather">Weather location</label>

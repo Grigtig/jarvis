@@ -17,6 +17,7 @@ import jarvis_update
 import jarvis_v3
 import jarvis_vision
 import jarvis_warnings
+import jarvis_lookup
 from jarvis_coach import COACH, MODES
 from jarvis_remote import REMOTE
 
@@ -99,6 +100,7 @@ class Engine:
         COACH.set_mode(settings.get("coach_mode") if isinstance(settings.get("coach_mode"), str) and settings["coach_mode"] in MODES else "general")
         self.setups = jarvis_setups.Manager(jarvis, tell=lambda text: self.q.put(("alert", text, True)))
         jarvis_setups.MANAGER = self.setups
+        jarvis_lookup.ON_SOURCE = lambda source: self.q.put(("call", lambda: getattr(self, "show_source", lambda s: None)(source)))
         REMOTE.ask = lambda text, run: self.call(self.ask, text, run)
         REMOTE.status = lambda: {"activity": self.doing()}
         REMOTE.changed = lambda: self.q.put(("call", self.show_remote))
@@ -253,6 +255,10 @@ class Engine:
 
     def toggle_mic(self):
         """Hotkey / Speak button: start listening, or cancel if already listening."""
+        if jarvis_lookup.ACTIVE.is_set():
+            jarvis_lookup.cancel()
+            jarvis.STOP_SPEAKING.set()
+            return
         if self.recording.is_set():
             jarvis.CANCEL.set()
         else:
