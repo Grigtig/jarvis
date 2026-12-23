@@ -16,6 +16,12 @@
   </div>
 </header>
 
+<div id="update-bar" role="status" hidden>
+  <span id="update-bar-text"></span>
+  <button type="button" id="update-see">See what's new</button>
+  <button type="button" class="text" id="update-later">Later</button>
+</div>
+
 <main>
   <aside id="stats" aria-label="PC stats">
     <section class="game">
@@ -88,6 +94,9 @@
     <p class="note" id="vision-note"></p>
     <div class="row"><button type="button" id="vision-download">Download</button></div>
     <p class="note" id="vision-progress"></p>
+    <label>Frame rate</label>
+    <div class="row"><button type="button" id="fps-allow">Allow FPS</button></div>
+    <p class="note">Only needed if the FPS panel asks for permission. Windows asks you to confirm, then restart your PC.</p>
     <p class="note">Pictures of your screen stay on this PC. They never go to Groq.</p>
     <label>Look key <b id="look-key-now"></b></label>
     <div class="row"><button type="button" id="look-change">Change look key</button></div>
@@ -134,6 +143,23 @@
     <label for="weather">Weather location</label>
     <input id="weather" autocomplete="off" placeholder="Penrith, Australia">
     <div class="row end"><button type="button" class="main" id="profile-save">Save</button></div>
+  </section>
+
+  <section data-tab="Updates">
+    <p class="lead" id="update-now"></p>
+    <p class="note" id="update-status" role="status"></p>
+    <div id="update-news" hidden>
+      <label id="update-title"></label>
+      <p class="note" id="update-notes"></p>
+    </div>
+    <progress id="update-bar-progress" max="100" value="0" hidden></progress>
+    <div class="row">
+      <button type="button" class="main" id="update-get" hidden>Update and reopen</button>
+      <button type="button" id="update-stop" hidden>Stop download</button>
+      <button type="button" id="update-check">Check for updates</button>
+      <button type="button" class="text" id="update-page">Open the download page</button>
+    </div>
+    <p class="note">Your settings and memories stay. If a new version won't open, JARVIS goes back to the one you have.</p>
   </section>
 
   <section data-tab="Look">

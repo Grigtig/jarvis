@@ -277,6 +277,7 @@ function buildSettings() {
   $("profile-save").onclick = async () => { await api.save_profile($("steam").value, $("weather").value); tell("Saved."); };
   $("hotkey-change").onclick = () => { $("hotkey-help").textContent = "Press the keys you want, then let go."; api.change_hotkey(false); };
   buildGaming();
+  buildUpdates();
 
   $("mic-level").value = state.voice.level;
   $("mic-level").oninput = () => { $("mic-level-out").textContent = Number($("mic-level").value).toFixed(2); };
@@ -317,6 +318,36 @@ function showLook({ image, seen, seconds, game }) {
 function showCoach(on) {
   $("coach-note").textContent = on ? `Live Coach is ${state.coach_state}.` : "He looks more often in fights and less in menus, and slows down if your PC needs the power.";
   document.querySelector(".chip[data-switch=coach]").title = on ? `Live Coach is ${state.coach_state}` : "";
+}
+let later = "";
+const UPDATE_TEXT = { idle: "", checking: "Checking...", current: "You have the newest version.", available: "", failed: "",
+  ready: "Downloaded and checked. Ready to install.", installing: "Installing. JARVIS opens again by itself." };
+function showUpdate(u) {
+  state.update = u;
+  const found = u.version && u.state !== "current";
+  $("update-now").textContent = `JARVIS ${state.version}`;
+  $("update-status").textContent = u.problem || (!u.installed ? "Updates work in the installed JARVIS, not when it runs with Python."
+    : u.state === "downloading" ? `Downloading, ${u.percent}% of ${u.size} MB` : UPDATE_TEXT[u.state]);
+  $("update-news").hidden = !found;
+  $("update-title").textContent = found ? `What's new in ${u.version}` : "";
+  $("update-notes").textContent = u.notes;
+  $("update-bar-progress").hidden = u.state !== "downloading";
+  $("update-bar-progress").value = u.percent;
+  $("update-get").hidden = !found || !["available", "ready", "failed"].includes(u.state);
+  $("update-stop").hidden = u.state !== "downloading";
+  $("update-check").disabled = !u.installed || ["checking", "downloading", "ready", "installing"].includes(u.state);
+  $("update-bar").hidden = u.state !== "available" || later === u.version || !!metrics.game;
+  $("update-bar-text").textContent = `JARVIS ${u.version} is available`;
+}
+function buildUpdates() {
+  $("update-check").onclick = () => api.check_update();
+  $("update-get").onclick = () => api.get_update();
+  $("update-stop").onclick = () => api.cancel_update();
+  $("update-page").onclick = () => api.update_page();
+  $("update-see").onclick = () => { later = state.update.version; showUpdate(state.update); tab("Updates"); showSettings(true); };
+  $("update-later").onclick = () => { later = state.update.version; showUpdate(state.update); };
+  $("fps-allow").onclick = () => api.allow_fps();
+  showUpdate(state.update);
 }
 function showRemote() {
   const { on, phones } = state.remote;
@@ -380,12 +411,13 @@ const HANDLERS = {
     showActivity();
   },
   level({ value }) { level = value; },
-  metrics({ snap }) { showMetrics(snap); },
+  metrics({ snap }) { const was = metrics.game; showMetrics(snap); if (was !== metrics.game) showUpdate(state.update); },
   wake({ on, state: s }) { state.wake = { on, state: s }; showWake(); },
   hotkey({ combo, look }) { showHotkey(combo, look); },
   look: showLook,
   coach({ on, state: s }) { state.coach_state = s; showSwitch("coach", on); showCoach(on); },
   remote(r) { state.remote = r; showSwitch("remote", r.on); showRemote(); },
+  update({ kind, ...u }) { showUpdate(u); },
   failed() { orb.fail = 0; showActivity(); setTimeout(showActivity, 2700); },
   alert() { orb.wake = 0; },
   visible({ on }) { shown = on; },

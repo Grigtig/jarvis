@@ -7,10 +7,12 @@ import threading
 import math
 import tkinter as tk
 import webbrowser
-from tkinter import scrolledtext, simpledialog, ttk
+from tkinter import messagebox, scrolledtext, simpledialog, ttk
 
 import jarvis
 import jarvis_ai
+import jarvis_single
+import jarvis_update
 import jarvis_v3
 from jarvis_engine import Engine, VERSION, format_card
 from jarvis_overlay import Overlay
@@ -41,6 +43,7 @@ class App(Engine):
         if note:
             print(f"({note})")
         self.start()
+        jarvis_single.on_show(lambda: self.q.put(("call", self.show_window)))
         if "--autostart" in sys.argv and self.tray_icon:
             root.after(500, root.withdraw)
 
@@ -66,6 +69,8 @@ class App(Engine):
         bottom.pack(side="bottom", fill="x", pady=(0, 6))
         self.flat(bottom, "AI model", self.ai_settings, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
         self.flat(bottom, "Settings", self.settings, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
+        self.flat(bottom, "Updates", self.update_window, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
+        self.flat(bottom, "Allow FPS", self.allow_fps, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
         self.flat(bottom, "Hotkey", self.change_hotkey, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
         self.flat(bottom, "Voice", self.voice_settings, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
         self.overlay_on = tk.BooleanVar(value=self.overlay_enabled)
@@ -197,6 +202,25 @@ class App(Engine):
                                          initialvalue=d.get("weather_location", ""), parent=self.root)
         self.save_profile(jarvis.STEAM_PROFILE if steam is None else steam,
                           d.get("weather_location", "") if weather is None else weather)
+
+    def update_window(self):
+        """Checks, shows what's new and asks before it updates."""
+        def ask():
+            u = self.updates
+            if u.state in ("checking", "downloading"):
+                self.after(300, ask)
+            elif u.state in ("available", "ready"):
+                if messagebox.askyesno("JARVIS update", f"JARVIS {u.found['version']} is available.\n\n{u.found['notes']}\n\n"
+                                       "Update now? JARVIS closes and opens again by itself.", parent=self.root):
+                    self.get_update()
+            else:
+                print(f"({u.problem or f'JARVIS {VERSION} is the newest version.'})")
+        if not jarvis_update.is_installed():
+            print("(Updates work in the installed JARVIS, not when it runs with Python.)")
+            return
+        if self.updates.state != "ready":
+            self.check_update()
+        self.after(300, ask)
 
     def show_window(self):
         self.root.deiconify()
@@ -459,6 +483,10 @@ def main():
         if sys.stdout:  # the EXE has no console; the report file is always written
             print(report)
         sys.exit(1 if "[FAIL]" in report else 0)
+    if not jarvis_single.first():
+        if "--autostart" not in sys.argv:
+            jarvis_single.show_the_other()
+        sys.exit(0)
     note = ""
     if "--classic" not in sys.argv:
         import jarvis_hud

@@ -1,0 +1,79 @@
+# Tests JARVIS, builds its installer, then installs, updates and uninstalls it, all on a real Windows machine.
+name: Windows
+on:
+  pull_request:
+  push:
+    branches: [main, jarvis-7]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: installer/requirements-windows.txt
+      - name: Install packages
+        run: python -m pip install --no-deps -r installer/requirements-windows.txt; if ($LASTEXITCODE) { exit 1 }; python -m pip install pytest playwright
+      - name: Every package loads
+        run: python install_check.py
+      - name: Tests
+        run: python -m pytest tests -q
+      - name: Build Jarvis.exe
+        run: |
+          python -m PyInstaller --noconfirm --clean Jarvis.spec
+          if ($LASTEXITCODE) { exit 1 }
+          python installer/notices.py dist/JARVIS/THIRD_PARTY.txt
+      - name: Make the installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+          & $iscc /Qp installer\setup.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem dist\*.exe | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB)}}
+      - name: Make the test versions
+        run: |
+          mkdir setups | Out-Null
+          copy dist\JARVIS-Setup-*.exe setups\
+          Copy-Item -Recurse dist\JARVIS test-app
+          foreach ($v in "7.0.1", "7.0.2", "7.0.3") {
+            Set-Content -NoNewline test-app\_internal\version.txt $v
+            if ($v -eq "7.0.2") { Copy-Item test-app\Jarvis.exe good.exe; Set-Content test-app\Jarvis.exe "damaged" }
+            if ($v -eq "7.0.3") { Copy-Item good.exe test-app\Jarvis.exe; Remove-Item test-app\_internal\ui\index.html }
+            & $env:ISCC /Qp /DQuick /DAppVersion=$v "/DAppFiles=..\test-app" /O$PWD\setups installer\setup.iss
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: Install, open, update, go back and uninstall
+        timeout-minutes: 25
+        run: python installer/test_windows.py setups pictures
+      - name: Keep the pictures and logs
+        if: always()
+        run: |
+          mkdir -Force pictures | Out-Null
+          Copy-Item "$env:LOCALAPPDATA\JARVIS\updates\*.log" pictures -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Setup
+          path: dist/JARVIS-Setup-*.exe
+          compression-level: 0
+          retention-days: 3

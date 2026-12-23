@@ -16,6 +16,8 @@ import jarvis
 import jarvis4_core as j4
 import jarvis_ai
 import jarvis_sessions
+import jarvis_single
+import jarvis_update
 import jarvis_v3
 import jarvis_vision
 from jarvis_coach import COACH
@@ -84,6 +86,8 @@ class Hud(Engine):
         self.closing = False  # True once JARVIS is really exiting, not just hiding
         self.overlay = OverlayThread(ACCENTS[self.accent])
 
+    window_kind = "main"
+
     # ---------------------------------------------------------------- the engine's thread
     def after(self, ms, fn):
         heapq.heappush(self.timers, (time.monotonic() + ms / 1000, next(self.order), fn))
@@ -146,6 +150,10 @@ class Hud(Engine):
         phones = [{"id": k, "name": v["name"], "since": jarvis_sessions.ago(v["added"])} for k, v in REMOTE.phones().items()]
         return {"on": REMOTE.server is not None, "phones": phones}
 
+    def show_update(self):
+        super().show_update()
+        self.feed.put("update", **self.updates.public())
+
     def show_metrics(self, snap):
         self.feed.put("metrics", snap=self.public_metrics())
 
@@ -205,7 +213,7 @@ class Hud(Engine):
                 "switches": {"mute": self.muted, "voice_chat": self.voice_chat_enabled, "overlay": self.overlay_enabled,
                              "startup": jarvis_v3.startup_enabled(jarvis), "offline": j4.is_offline_mode(),
                              "coach": COACH.on, "session_spoken": self.session_spoken, "remote": REMOTE.server is not None},
-                "look_hotkey": self.look_hotkey, "coach_state": COACH.state, "remote": self.remote_state(),
+                "look_hotkey": self.look_hotkey, "coach_state": COACH.state, "update": self.updates.public(), "remote": self.remote_state(),
                 "vision": jarvis.read_settings().get("vision_model") or jarvis_vision.DEFAULT_MODEL,
                 "steam": jarvis.STEAM_PROFILE, "weather": d.get("weather_location", ""),
                 "voice": {"microphone": jarvis.MICROPHONE, "level": float(d.get("wake_sensitivity", 0.55)),
@@ -270,6 +278,12 @@ class Api:
         except Exception as e:
             return {"names": [], "problem": f"Couldn't list microphones: {e}"}
 
+    def check_update(self): self._hud.call(self._hud.check_update)
+    def get_update(self): self._hud.call(self._hud.get_update)
+    def cancel_update(self): self._hud.updates.cancelled = True
+    def update_page(self): webbrowser.open(jarvis_update.PAGE)
+    def allow_fps(self): self._hud.call(self._hud.allow_fps)
+
     # The AI model panel
     def models(self):
         """What Ollama has. Slow when Ollama is not running, so never on the engine's thread."""
@@ -320,7 +334,7 @@ def _dark_title_bar(window):
 def run(gui=None):
     """Shows the window and returns when JARVIS exits. Raises Unavailable if it can't be shown."""
     if not os.path.isfile(page()):
-        raise Unavailable("The ui folder is missing. Extract the whole ZIP again.")
+        raise Unavailable("The ui folder is missing. Install JARVIS again.")
     try:
         import webview
         if os.name == "nt":
@@ -331,7 +345,7 @@ def run(gui=None):
     except Unavailable:
         raise
     except Exception as e:
-        raise Unavailable(f"Run Install Jarvis.bat again. Reason: {type(e).__name__}: {e}")
+        raise Unavailable(f"Install JARVIS again. Reason: {type(e).__name__}: {e}")
     out = sys.stdout, sys.stderr
     hud, started, gone, failed = Hud(), threading.Event(), threading.Event(), []
 
@@ -353,6 +367,7 @@ def run(gui=None):
                 window.destroy()
                 return
         _dark_title_bar(window)
+        jarvis_single.on_show(lambda: hud.q.put(("call", hud.show_window)))
         hud.loop()
 
     try:

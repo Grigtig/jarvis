@@ -261,7 +261,7 @@ def test_voice_envelope(monkeypatch):
 
 def test_missing_page_or_package_is_explained(monkeypatch):
     monkeypatch.setitem(sys.modules, "webview", None)
-    with pytest.raises(jarvis_hud.Unavailable, match="Install Jarvis.bat"):
+    with pytest.raises(jarvis_hud.Unavailable, match="Install JARVIS again"):
         jarvis_hud.run()
     monkeypatch.setattr(jarvis_hud, "page", lambda: "/nowhere")
     with pytest.raises(jarvis_hud.Unavailable, match="ui folder"):

@@ -12,12 +12,13 @@ import jarvis
 import jarvis4_core as j4
 import jarvis_ai
 import jarvis_sessions
+import jarvis_update
 import jarvis_v3
 import jarvis_vision
 from jarvis_coach import COACH
 from jarvis_remote import REMOTE
 
-VERSION = "6.0"
+VERSION = jarvis_update.installed_version()
 ORIG_SPEAK = jarvis.speak
 
 
@@ -94,6 +95,9 @@ class Engine:
         REMOTE.ask = lambda text, run: self.call(self.ask, text, run)
         REMOTE.status = lambda: {"activity": self.doing()}
         REMOTE.changed = lambda: self.q.put(("call", self.show_remote))
+        self.updates = jarvis_update.Updater()
+        self.updates.changed = lambda: self.q.put(("call", self.show_update))
+        self.update_told = ""               # the version already announced in the conversation
         self.sources = {
             "news": lambda: jarvis.get_news(5), "deals": lambda: jarvis.get_deals(5),
             "trending": lambda: jarvis.get_trending(5), "wish": lambda: jarvis.get_wishlist_deals(5),
@@ -117,6 +121,7 @@ class Engine:
         j4.start_smart_monitor(30)
         if self.wake_enabled:
             self.start_wake_word()
+        self.after_update()
 
         def hello():
             jarvis.warm_mic()
@@ -138,6 +143,11 @@ class Engine:
     def show_look(self, look): pass               # he looked at the screen
     def show_coach(self): pass                    # Live Coach changed
     def show_remote(self): pass                   # the phone remote or its phones changed
+    def show_update(self):                        # self.updates changed
+        u = self.updates
+        if u.state == "available" and u.found["version"] != self.update_told:
+            self.update_told = u.found["version"]
+            print(f"(JARVIS {self.update_told} is available. It's in Settings, Updates.)")
     def show_overlay(self, state, text): pass
     def fade_overlay(self): pass
     def show_window(self): pass
@@ -488,6 +498,61 @@ class Engine:
         if name in jarvis_ai.ALWAYS_THINKS:
             text += f" Thinks before every answer, so it's slow. {jarvis_ai.ALWAYS_THINKS[name]} answers directly."
         return text
+
+    # ---------------------------------------------------------------- updates
+    window_kind = "classic"  # what this window calls itself in jarvis_update.report_open
+
+    def after_update(self):
+        """At start: report what the last update did, fix the startup entry and look for a newer version."""
+        if not jarvis_update.is_installed():
+            return
+        jarvis_update.report_open(self.window_kind)
+        result = jarvis_update.take_result()
+        if result.get("ok"):
+            print(f"(Updated from {result.get('from')} to {VERSION}.)")
+        elif result:
+            jarvis.save_setting("update_failed", result.get("to", ""))
+            print(f"(The update to {result.get('to')} didn't work: {result.get('reason')}. You're on {VERSION}.)")
+        if jarvis_v3.startup_enabled(jarvis):
+            try:
+                jarvis_v3.set_startup(True)  # an older JARVIS may have left its own path there
+            except OSError:
+                pass
+        if not j4.is_offline_mode():
+            threading.Thread(target=self.look_for_update, daemon=True).start()
+
+    def look_for_update(self):
+        self.updates.check(quiet=True)
+        found = self.updates.found
+        if found and found["version"] == jarvis.read_settings().get("update_failed"):
+            self.updates.set("idle")  # it didn't work here before, so only offer it when asked
+
+    def check_update(self):
+        threading.Thread(target=self.updates.check, daemon=True).start()
+
+    def get_update(self):
+        """Download, then install and reopen. A game always comes first."""
+        def job():
+            if self.updates.state == "ready" or self.updates.download():
+                self.q.put(("call", self.install_update))
+        if self.playing():
+            return
+        threading.Thread(target=job, daemon=True).start()
+
+    def playing(self):
+        """True, and says so, when a game is running."""
+        game = self.metrics_snapshot.get("game")
+        if game:
+            self.updates.set(self.updates.state, f"Quit {game} first. JARVIS never updates while you play.")
+        return bool(game)
+
+    def install_update(self):
+        if not self.playing() and self.updates.install(self.window_kind):
+            print("(Installing the update. JARVIS opens again by itself.)")
+            self.after(600, self.exit_app)
+
+    def allow_fps(self):
+        print(f"({jarvis_v3.allow_fps()})")
 
     # ---------------------------------------------------------------- tray and exit
     def setup_tray(self):

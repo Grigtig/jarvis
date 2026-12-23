@@ -39,7 +39,7 @@ _PRESENTMON_GAME = None
 _PRESENTMON_ERROR = None
 _PRESENTMON_RETRY = 0
 _FRAMES = None
-FPS_PERMISSION = "FPS needs a one-time permission: run Allow FPS.bat, then restart your PC"
+FPS_PERMISSION = "FPS needs a one-time permission: Settings, Gaming, Allow FPS"
 
 KNOWN_GAME_PROCESSES = {
     "robloxplayerbeta.exe": "Roblox",
@@ -153,6 +153,19 @@ def gpu_metrics():
                 "gpu_mem_used": int(used), "gpu_mem_total": int(total)}
     except Exception:
         return {}
+
+
+def allow_fps():
+    """Asks Windows to let this account measure frame rates. Windows shows its own permission window."""
+    if OS != "nt":
+        return "This is only needed on Windows."
+    import ctypes
+    script = Path(getattr(sys, "_MEIPASS", None) or Path(__file__).resolve().parent) / "tools" / "allow_fps.ps1"
+    account = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}"
+    code = ctypes.windll.shell32.ShellExecuteW(None, "runas", "powershell.exe",
+                                               f'-NoProfile -ExecutionPolicy Bypass -File "{script}" "{account}"', None, 1)
+    return ("Follow the blue window, then restart your PC to see FPS." if code > 32 else
+            "Nothing was changed, because the permission was not given.")
 
 
 def _presentmon_exe(jv=None):
