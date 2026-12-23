@@ -155,9 +155,9 @@ def game_coach(question=""):
     if not game or game == "No recognised game detected":
         game = "your current game (not detected)"
     prompt = f"Give concise, practical coaching for {game}. User request: {question or 'Give me useful settings and beginner tips.'} Mention uncertainty and ask for missing details rather than guessing."
-    if JARVIS and getattr(JARVIS, "API_KEY", ""):
+    if JARVIS and JARVIS.ai_ready():
         return JARVIS.ask_ai(prompt)
-    return (f"I detected {game}. Offline coaching is limited. Connect an AI provider for detailed game-specific advice, or tell me the game and I can use built-in troubleshooting commands.",) * 2
+    return (f"I detected {game}. For detailed advice I need a local AI model: open AI model in the sidebar. Or tell me the game and I can use built-in troubleshooting commands.",) * 2
 
 
 def launch_universal(target):
@@ -430,13 +430,13 @@ def set_offline_mode(enabled):
             d["offline_mode"] = _OFFLINE_MODE
             JARVIS.SETTINGS.write_text(json.dumps(d, indent=2))
         except Exception: pass
-    return "Offline mode " + ("enabled. Local commands remain available." if enabled else "disabled. Cloud AI can be used when configured.")
+    return "Offline mode " + ("enabled. The AI on this PC still works; the Groq backup is off." if enabled else "disabled.")
 
-def local_fallback(text):
-    """Offline assistant fallback for common requests; no cloud call required."""
+def local_fallback(text, problem):
+    """Answers simple requests without an AI, else says why the AI could not."""
     c = text.lower().strip()
     if any(k in c for k in ("system status", "performance", "check my pc")): return performance_report()
     if "game" in c and any(k in c for k in ("playing", "detect", "current")): return "Currently detected: " + current_game()
     if "remember" in c: return "Say 'remember' followed by the fact you want saved."
-    if "help" in c: return "Offline mode supports PC status, game detection, screenshots, local memory, maintenance checks and approved app launching. Cloud AI needs an internet connection and API key."
-    return "I'm in offline mode. Local PC commands still work; cloud AI answers need an internet connection and a configured API key."
+    if "help" in c: return "Without the AI I still do PC status, game detection, screenshots, local memory, maintenance checks and opening apps. " + problem
+    return problem

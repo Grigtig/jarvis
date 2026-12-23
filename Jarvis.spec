@@ -9,7 +9,7 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files
 datas = [(os.path.join(_spec_dir, 'models'), 'models')]
 binaries = []
 hiddenimports = ['edge_tts', 'speech_recognition', 'keyboard', 'psutil',
-                'pystray', 'sounddevice', 'openwakeword', 'onnxruntime', 'PIL', 'winreg', 'jarvis4_core', 'pytesseract', 'winotify', 'paho.mqtt.publish', 'obsws_python']
+                'pystray', 'sounddevice', 'openwakeword', 'onnxruntime', 'PIL', 'winreg', 'jarvis4_core', 'jarvis_ai', 'pytesseract', 'winotify', 'paho.mqtt.publish', 'obsws_python']
 for package in ['edge_tts', 'speech_recognition', 'pygame', 'pystray', 'sounddevice',
                 'openwakeword', 'onnxruntime', 'psutil', 'pytesseract', 'winotify', 'paho', 'obsws_python']:
     try:

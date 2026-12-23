@@ -8,9 +8,11 @@ import threading
 import time
 import math
 import tkinter as tk
-from tkinter import scrolledtext, simpledialog
+import webbrowser
+from tkinter import scrolledtext, simpledialog, ttk
 
 import jarvis
+import jarvis_ai
 import jarvis_v3
 import jarvis4_core as j4
 
@@ -95,7 +97,7 @@ class App:
 
         root.title("J.A.R.V.I.S")
         root.geometry("1180x760")
-        root.minsize(1040, 650)
+        root.minsize(1040, 690)
         root.configure(bg=BG)
         root.columnconfigure(1, weight=1)
         root.rowconfigure(0, weight=1)
@@ -123,7 +125,9 @@ class App:
 
         def hello():
             jarvis.warm_mic()
-            jarvis.say("Systems online. JARVIS 4.1 is ready.")
+            jarvis.say("Systems online. JARVIS 4.2 is ready.")
+            issue = jarvis_ai.problem(jarvis.OLLAMA_MODEL)
+            print(f"({issue})" if issue else f"(AI: {jarvis.OLLAMA_MODEL}, running on this PC)")
         self.run(hello)
         if "--autostart" in sys.argv and self.tray_icon:
             self.root.after(500, self.root.withdraw)
@@ -148,6 +152,7 @@ class App:
             self.flat(side, label, lambda c=cmd: self.send(c), bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
         bottom = tk.Frame(side, bg=SIDE)
         bottom.pack(side="bottom", fill="x", pady=(0, 6))
+        self.flat(bottom, "AI model", self.ai_settings, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
         self.flat(bottom, "Settings", self.settings, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
         self.flat(bottom, "Hotkey", self.change_hotkey, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
         self.flat(bottom, "Voice", self.voice_settings, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
@@ -189,7 +194,7 @@ class App:
         self.dot = tk.Canvas(head, width=22, height=22, bg=BG, highlightthickness=0)
         self.dot.pack(side="left")
         self.dot.create_oval(3, 3, 19, 19, outline=CYAN, width=2, tags="dot")
-        tk.Label(head, text="JARVIS 4.1  /  COMMAND CENTRE", bg=BG, fg=TEXT,
+        tk.Label(head, text="JARVIS 4.2  /  COMMAND CENTRE", bg=BG, fg=TEXT,
                  font=("Consolas", 14, "bold")).pack(side="left", padx=8)
         self.avatar = tk.Canvas(head, width=74, height=74, bg=BG, highlightthickness=0)
         self.avatar.pack(side="left", padx=14)
@@ -424,18 +429,13 @@ class App:
                                    initialvalue=jarvis.STEAM_PROFILE, parent=self.root)
         if v is not None:
             d["steam_profile"] = v.strip()
-        k = simpledialog.askstring("Settings", "Groq API key for AI answers (free at console.groq.com)\n"
-                                   "Enter a NEW key (leave blank to keep the current one):", show="*", parent=self.root)
-        if k and k.strip():
-            d["groq_api_key"] = k.strip()
         weather = simpledialog.askstring("Settings", "Weather location (city or suburb, e.g. Penrith, Australia):",
                                          initialvalue=d.get("weather_location", ""), parent=self.root)
         if weather is not None:
             d["weather_location"] = weather.strip()
         jarvis.SETTINGS.write_text(json.dumps(d, indent=2))
         jarvis.load_settings()
-        print(f"(saved. AI answers: {'on' if jarvis.API_KEY else 'off, no API key'}. "
-              f"Wishlist profile: {jarvis.STEAM_PROFILE or 'none'})")
+        print(f"(saved. Wishlist profile: {jarvis.STEAM_PROFILE or 'none'})")
         self.refresh("wish")
 
     # ----------------------------------------------------------- JARVIS 4.1
@@ -452,7 +452,7 @@ class App:
                 pystray.MenuItem("Open JARVIS", lambda icon, item: self.root.after(0, self.show_window), default=True),
                 pystray.MenuItem("Listen now", lambda icon, item: self.root.after(0, self.toggle_mic)),
                 pystray.MenuItem("Exit", lambda icon, item: self.root.after(0, self.exit_app)))
-            self.tray_icon = pystray.Icon("JARVIS", image, "JARVIS 4.1", menu)
+            self.tray_icon = pystray.Icon("JARVIS", image, "JARVIS 4.2", menu)
             self.tray_icon.run_detached()
         except Exception as e:
             self.tray_icon = None
@@ -587,6 +587,145 @@ class App:
 
         self.flat(win, "Save", save, bg=SIDE).pack(side="right", pady=(6, 0))
         self.flat(win, "Cancel", win.destroy, fg=DIM, bg=SIDE).pack(side="right", padx=8, pady=(6, 0))
+        return win
+
+    def ai_settings(self):
+        """Local model choice and download, Ollama's state, and the Groq backup."""
+        win = tk.Toplevel(self.root, bg=PANEL, padx=16, pady=14)
+        win.title("AI model")
+        win.transient(self.root)
+        win.resizable(False, False)
+        font = ("Consolas", 10)
+        inbox = queue.Queue()  # worker threads hand results over here; only this thread touches the window
+        # `installed` is None until Ollama has answered; `facts` maps a model to its capabilities.
+        state = {"installed": None, "facts": {}, "finished": jarvis_ai.DOWNLOAD.finished}
+
+        def label(text="", fg=TEXT):
+            w = tk.Label(win, text=text, bg=PANEL, fg=fg, font=font, anchor="w", justify="left", wraplength=430)
+            w.pack(fill="x", pady=(8, 2))
+            return w
+
+        def background(fn, *args):
+            def work():
+                try:
+                    inbox.put(fn(*args))
+                except Exception as e:
+                    inbox.put({"status": str(e), "installed": None})
+            threading.Thread(target=work, daemon=True).start()
+
+        def look():
+            names = jarvis_ai.installed_models()
+            facts = {n: jarvis_ai.capabilities(n) for n in names}
+            return {"status": "Ollama is running.", "installed": names, "facts": facts}
+
+        def refresh():
+            status.config(text="Checking Ollama...")
+            background(look)
+
+        def start():
+            status.config(text="Starting Ollama...")
+            background(lambda: (jarvis_ai.start_ollama(), look())[1])
+
+        def picked():
+            return model.get().split(" ")[0].strip()
+
+        def has(name):
+            return bool(name) and jarvis_ai.full_name(name) in (state["installed"] or [])
+
+        def show(*_):
+            name, job = picked(), jarvis_ai.DOWNLOAD
+            if not name:
+                text = "Pick a model or type a name from ollama.com/library."
+            elif state["installed"] is None:
+                text = jarvis_ai.SUGGESTED.get(name, "")
+            elif has(name):
+                can = state["facts"].get(jarvis_ai.full_name(name), [])
+                text = "Downloaded. " + ("Can read images." if "vision" in can else "Text only, can't read images.")
+            else:
+                text = f"Not downloaded yet. {jarvis_ai.SUGGESTED.get(name, '')}"
+            detail.config(text=text)
+            get.config(state="normal" if name and state["installed"] is not None and not has(name)
+                       and not job.running else "disabled")
+            stop.config(state="normal" if job.running else "disabled")
+            bar["value"] = job.percent if job.running else 0
+            progress.config(text=f"{job.model}: {job.text}" if job.running else job.text)
+
+        def download():
+            try:
+                jarvis_ai.DOWNLOAD.start(picked(), lambda ok, message: print(f"({message})"))
+            except jarvis_ai.AIError as e:
+                status.config(text=str(e))
+            show()
+
+        def save():
+            name = picked()
+            if not name or jarvis_ai.is_cloud(name):
+                status.config(text="Pick a model that runs on this PC.")
+                return
+            if backup.get() and not (key.get().strip() or jarvis.API_KEY):
+                status.config(text="Add a Groq key to use the backup, or untick it.")
+                return
+            jarvis.save_setting("ollama_model", name)
+            jarvis.save_setting("groq_backup", bool(backup.get()))
+            if key.get().strip():
+                jarvis.save_setting("groq_api_key", key.get().strip())
+            print(f"(AI: {name} on this PC. Groq backup: {'on' if jarvis.GROQ_BACKUP else 'off'}.)")
+            win.destroy()
+
+        def tick():
+            if not win.winfo_exists():
+                return
+            try:
+                while True:
+                    got = inbox.get_nowait()
+                    state.update(got)
+                    status.config(text=got["status"])
+                    names = state["installed"] or []
+                    box["values"] = names + [f"{n}  ({why})" for n, why in jarvis_ai.SUGGESTED.items() if n not in names]
+            except queue.Empty:
+                pass
+            if state["finished"] != jarvis_ai.DOWNLOAD.finished:
+                state["finished"] = jarvis_ai.DOWNLOAD.finished
+                refresh()
+            show()
+            win.after(200, tick)
+
+        status = label("Checking Ollama...", CYAN)
+        row = tk.Frame(win, bg=PANEL)
+        row.pack(fill="x", pady=4)
+        for text, cmd in (("Get Ollama", lambda: webbrowser.open(jarvis_ai.OLLAMA_PAGE)),
+                          ("Start Ollama", start), ("Check again", refresh)):
+            self.flat(row, text, cmd, bg=SIDE).pack(side="left", padx=(0, 6))
+        gpu = (self.metrics_snapshot or {}).get("gpu_mem_total")
+        label("Model" + (f" (your graphics card has {gpu / 1024:.0f} GB, shared with your game)" if gpu else ""))
+        model = tk.StringVar(value=jarvis.OLLAMA_MODEL)
+        box = ttk.Combobox(win, textvariable=model, font=font, width=50,
+                           values=[f"{n}  ({why})" for n, why in jarvis_ai.SUGGESTED.items()])
+        box.pack(fill="x")
+        detail = label(fg=DIM)
+        row = tk.Frame(win, bg=PANEL)
+        row.pack(fill="x", pady=4)
+        get = self.flat(row, "Download", download, bg=SIDE)
+        get.pack(side="left", padx=(0, 6))
+        stop = self.flat(row, "Cancel download", jarvis_ai.DOWNLOAD.cancel, fg=DIM, bg=SIDE)
+        stop.pack(side="left")
+        bar = ttk.Progressbar(win, maximum=100)
+        bar.pack(fill="x", pady=4)
+        progress = label(fg=DIM)
+        backup = tk.BooleanVar(value=jarvis.GROQ_BACKUP)
+        tk.Checkbutton(win, text="Use Groq online if Ollama can't answer", variable=backup, bg=PANEL, fg=TEXT,
+                       selectcolor=SIDE, activebackground=PANEL, activeforeground=CYAN, font=font).pack(anchor="w", pady=(10, 0))
+        label("This sends your question, saved memories and PC status to Groq. Offline mode blocks it.", DIM)
+        label("Groq key (leave blank to keep the saved one)" if jarvis.API_KEY else "Groq key (from console.groq.com)")
+        key = tk.StringVar()
+        tk.Entry(win, textvariable=key, show="*", bg=SIDE, fg=TEXT, insertbackground=CYAN, relief="flat",
+                 font=font).pack(fill="x", ipady=4)
+        self.flat(win, "Save", save, bg=SIDE).pack(side="right", pady=(12, 0))
+        self.flat(win, "Close", win.destroy, fg=DIM, bg=SIDE).pack(side="right", padx=8, pady=(12, 0))
+        win.controls = {"model": model, "status": status, "detail": detail, "download": get, "cancel": stop,
+                        "progress": progress, "backup": backup, "key": key, "save": save, "box": box}
+        refresh()
+        tick()
         return win
 
     def update_metrics(self, snap):

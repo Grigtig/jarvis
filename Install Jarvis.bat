@@ -1,13 +1,13 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Install JARVIS 4.0
+title Install JARVIS 4.2
 where python >nul 2>nul
 if errorlevel 1 (
   where winget >nul 2>nul
   if errorlevel 1 (
-    echo Python 3.11 or 3.12 is required. Opening python.org...
-    start https://www.python.org/downloads/
+    echo Python 3.12 is required. Opening python.org...
+    start https://www.python.org/downloads/release/python-31210/
     pause
     exit /b 1
   )
@@ -18,26 +18,33 @@ if errorlevel 1 (
   exit /b 0
 )
 
-echo Installing JARVIS 4.0 voice, AI, tray, monitoring, wake-word and integration packages...
+echo Installing JARVIS 4.2 voice, AI, tray, monitoring, wake-word and integration packages...
+python install_check.py --python
+if errorlevel 1 goto failed
 python -m pip install --upgrade pip
 python -m pip install --upgrade -r requirements.txt
+if errorlevel 1 goto failed
 python -m pip install --upgrade pyaudio
-if errorlevel 1 (
-  echo PyAudio did not install automatically. Trying pipwin...
-  python -m pip install pipwin
-  python -m pipwin install pyaudio
-)
-if errorlevel 1 (
-  echo.
-  echo PyAudio could not be installed. The dashboard can still run, but voice input may not work.
-)
+if errorlevel 1 goto failed
+python install_check.py
+if errorlevel 1 goto failed
 
 echo.
 echo Creating a desktop shortcut to the launcher...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\JARVIS 4.0 Setup.lnk'); $s.TargetPath='%~dp0Start Jarvis.bat'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0Jarvis.ico'; $s.Save()" >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\JARVIS 4.2 Setup.lnk'); $s.TargetPath='%~dp0Start Jarvis.bat'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0Jarvis.ico'; $s.Save()" >nul 2>nul
 
 echo.
-echo Dependencies installed. Run Build Jarvis EXE.bat to create Jarvis.exe.
+echo INSTALL COMPLETE. Next: run Check Voice.bat, then Start Jarvis.bat.
+echo For AI answers, install Ollama for Windows from https://ollama.com/download/windows
+echo then open "AI model" in the JARVIS sidebar and press Download.
 echo Screen OCR also requires the separate Tesseract OCR Windows application.
 pause
 endlocal
+exit /b 0
+
+:failed
+echo.
+echo INSTALL DID NOT FINISH. The reason is in the lines above.
+echo Take a screenshot of this window and send it for help.
+pause
+exit /b 1

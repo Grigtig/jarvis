@@ -1,6 +1,8 @@
 {
   "hotkey": "f10",
   "voice": "en-GB-RyanNeural",
+  "ollama_model": "qwen3:8b",
+  "groq_backup": false,
   "ai_model": "llama-3.3-70b-versatile",
   "region": "au",
   "overlay": true,

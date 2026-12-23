@@ -346,7 +346,7 @@ def handle_gaming(c, orig):
     if re.search(r"patch notes|game updates|what'?s new in my games|any updates for my games", c):
         return game_news()
     if re.search(r"what should i play|what to play|pick (me )?a game|recommend (me )?a game|something to play", c):
-        if jv.API_KEY:
+        if jv.ai_ready():
             return None  # the AI answers this, using your library as context
         games = library_stats()
         if not games:

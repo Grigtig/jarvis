@@ -1,5 +1,31 @@
-J.A.R.V.I.S 4.1 - WAKE WORD AND HOTKEY FIX
-==========================================
+J.A.R.V.I.S 4.2 - LOCAL AI WITH OLLAMA
+======================================
+
+WHAT CHANGED IN 4.2
+-------------------
+- JARVIS's answers now come from Ollama, on this PC. Groq is an optional
+  backup and stays off until you tick it.
+- New "AI model" button: pick, download or change models, start Ollama, see
+  whether a model can read images, and set the Groq backup.
+- Offline mode keeps the local AI and blocks the Groq backup.
+- Clear messages when Ollama is missing, stopped, still downloading, out of
+  memory or too slow.
+- The installer stops and names the problem if a package fails. It needs
+  64-bit Python 3.11, 3.12 or 3.13.
+
+SET UP THE AI
+-------------
+1. Extract the whole ZIP to a new folder and run "Install Jarvis.bat".
+2. Install Ollama from https://ollama.com/download/windows
+3. Run "Start Jarvis.bat" and click "AI model" in the sidebar.
+4. Leave qwen3:8b selected, press Download (5.2 GB), then Save.
+5. Ask something. The first answer is slower while the model loads. Ollama
+   unloads it after about 5 minutes without questions.
+If a game stutters while JARVIS answers, try qwen3:4b (2.5 GB).
+
+LIMITS: speech-to-text and the natural voice still use online services.
+JARVIS cannot look at your screen with the AI yet; that is the next priority.
+Models whose names end in "cloud" run on Ollama's servers and are refused.
 
 WHAT CHANGED IN 4.1
 -------------------
@@ -54,7 +80,7 @@ INSTALL
 4. Run "Build Jarvis EXE.bat" to build a Windows Jarvis.exe.
 5. Double-click Jarvis.exe. Keep jarvis_settings.json beside the EXE.
 
-Python 3.11 or 3.12 is recommended. The Windows EXE must be built on Windows.
+Python 3.12 is recommended (3.11 and 3.13 are accepted). The Windows EXE must be built on Windows.
 This development environment cannot compile a native Windows EXE.
 
 NEW COMMANDS
@@ -79,7 +105,7 @@ lights on / lights off   Send configured MQTT smart-home commands
 plugins                  Show the plugin folder
 plugin hello             Sample plugin command (after installing sample)
 game coach <question>    Game-aware advice using the configured AI
-offline mode on/off      Disable/enable cloud AI calls
+offline mode on/off      Block/allow the Groq backup
 open epic games          Launch Epic Games
 open xbox app            Launch Xbox app (if installed)
 open roblox              Launch Roblox URI
@@ -88,9 +114,10 @@ FEATURE STATUS / HONEST LIMITS
 ------------------------------
 - Long-term memory: SQLite on this PC. It saves facts only when you say
   "remember ..."; feedback can be stored with "feedback ...".
-- Better brain: saved memory is supplied as context to Groq. It remains local.
+- Better brain: saved memory is given to the AI as context. It stays on this PC
+  unless the Groq backup is on and gets used; then it goes to Groq too.
 - Offline mode: local commands, memory, system checks, launchers and maintenance
-  still work. This is NOT a bundled offline large language model.
+  and the Ollama AI still work. Ollama and its model are separate downloads.
 - Screen vision: screenshots stay local. OCR requires Pillow, pytesseract and
   the separate Tesseract OCR Windows application.
 - Performance optimiser: reports CPU/RAM/disk/GPU and safe recommendations.
@@ -139,7 +166,7 @@ SECURITY
 The uploaded project's original settings contained API credentials. Those
 credentials have intentionally NOT been copied into this package. Revoke the
 exposed old keys with their providers and create a new Groq key. Enter the new
-key in JARVIS Settings. Do not put API keys in a shared ZIP or source file.
+key under AI model in JARVIS. Do not put API keys in a shared ZIP or source file.
 
 JARVIS data is stored in:
   %APPDATA%\JARVIS\memory.sqlite3

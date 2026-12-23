@@ -30,6 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import jarvis4_core as j4
+import jarvis_ai
 
 # ----------------------------------------------------------------- CONFIG
 VOICE = "en-GB-RyanNeural"   # British male. Other male options: en-US-GuyNeural, en-AU-WilliamNeural
@@ -42,11 +43,12 @@ REGION = "au"                # Steam store region for prices (us, au, gb, eu...)
 # profile URL) or your 17-digit Steam ID. Your game details must be public.
 STEAM_PROFILE = ""
 
-# AI brain: lets you ask Jarvis anything, using Groq (free key from
-# console.groq.com). Add the key in the app's Settings, or set the
-# GROQ_API_KEY environment variable.
-AI_MODEL = "llama-3.3-70b-versatile"  # if this name stops working, Jarvis finds a current model itself
-API_KEY = ""
+# AI brain: Ollama on this PC. Pick the model under "AI model" in the app.
+# Groq is a backup, used only when switched on there and a key is saved.
+OLLAMA_MODEL = jarvis_ai.DEFAULT_MODEL
+GROQ_BACKUP = False
+AI_MODEL = jarvis_ai.DEFAULT_GROQ_MODEL  # the Groq model
+API_KEY = ""  # the Groq key
 
 # Add your own apps: spoken name -> path or command.
 APPS = {
@@ -259,7 +261,7 @@ def load_settings():
     API keys are deliberately NOT migrated from legacy project folders. Add a fresh
     key in Settings after rotating any key that was previously shared in a ZIP.
     """
-    global STEAM_PROFILE, REGION, VOICE, API_KEY, AI_MODEL, HOTKEY, MICROPHONE
+    global STEAM_PROFILE, REGION, VOICE, API_KEY, AI_MODEL, HOTKEY, MICROPHONE, OLLAMA_MODEL, GROQ_BACKUP
     try:
         d = json.loads(SETTINGS.read_text(encoding="utf-8"))
     except Exception:
@@ -280,6 +282,8 @@ def load_settings():
     MICROPHONE = d.get("microphone", MICROPHONE)
     VOICE = d.get("voice", VOICE)
     AI_MODEL = d.get("ai_model", AI_MODEL)
+    OLLAMA_MODEL = d.get("ollama_model", OLLAMA_MODEL)
+    GROQ_BACKUP = bool(d.get("groq_backup", False))
     API_KEY = d.get("groq_api_key") or os.environ.get("GROQ_API_KEY", "") or API_KEY
     APPS.update(d.get("apps", {}))
     j4.configure(sys.modules[__name__])
@@ -316,34 +320,16 @@ SYSTEM = (
 )
 
 
-GROQ_URL = "https://api.groq.com/openai/v1/"
+def groq_allowed():
+    return bool(GROQ_BACKUP and API_KEY and not j4.is_offline_mode())
 
 
-def _groq(path, body=None):
-    req = urllib.request.Request(
-        GROQ_URL + path, data=json.dumps(body).encode() if body else None,
-        method="POST" if body else "GET",
-        headers={"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json",
-                 "User-Agent": "Mozilla/5.0 JarvisBot"})
-    with urllib.request.urlopen(req, timeout=40) as r:
-        return json.loads(r.read())
-
-
-def _pick_model():
-    """Finds a current chat model, in case model names have changed."""
-    ids = [m["id"] for m in _groq("models").get("data", [])]
-    for preferred in ("llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant"):
-        if preferred in ids:
-            return preferred
-    chat = [i for i in ids if not re.search(r"whisper|tts|guard|orpheus|compound|embed|playai", i)]
-    return chat[0] if chat else None
+def ai_ready():
+    """True when a question would reach an AI."""
+    return groq_allowed() or jarvis_ai.ready(OLLAMA_MODEL)
 
 
 def ask_ai(text):
-    global AI_MODEL
-    if j4.is_offline_mode() or not API_KEY:
-        msg = j4.local_fallback(text)
-        return msg, msg
     print("(thinking...)")
     HISTORY.append({"role": "user", "content": text})
     msgs = HISTORY[-12:]
@@ -361,35 +347,14 @@ def ask_ai(text):
     if memory4 and "no saved memories" not in memory4.lower():
         system_prompt += "\n\nAdditional user-approved local memory:\n" + memory4
     try:
-        for attempt in (1, 2):
-            body = {"model": AI_MODEL, "max_tokens": 700,
-                    "messages": [{"role": "system", "content": system_prompt}] + msgs}
-            try:
-                data = _groq("chat/completions", body)
-                break
-            except urllib.error.HTTPError as e:
-                if e.code in (400, 404) and attempt == 1:
-                    newer = _pick_model()
-                    if newer and newer != AI_MODEL:
-                        AI_MODEL = newer
-                        continue
-                raise
-        answer = (data["choices"][0]["message"].get("content") or "").strip()
-        if not answer:
-            raise ValueError("empty reply")
-    except urllib.error.HTTPError as e:
+        answer, note = jarvis_ai.ask([{"role": "system", "content": system_prompt}] + msgs, OLLAMA_MODEL,
+                                     API_KEY if groq_allowed() else "", AI_MODEL)
+    except jarvis_ai.AIError as e:
         HISTORY.pop()
-        reasons = {400: "there was a problem with my request. Please try again.",
-                   401: "my API key was rejected. Please check it in Settings.",
-                   403: "my API key was rejected. Please check it in Settings.",
-                   404: "that AI model isn't available to your key.",
-                   429: "the free usage limit has been reached. Please try again in a minute."}
-        msg = "Sorry, " + reasons.get(e.code, f"the AI service returned an error ({e.code}).")
+        msg = j4.local_fallback(text, str(e))
         return msg, msg
-    except Exception:
-        HISTORY.pop()
-        msg = j4.local_fallback(text)
-        return msg, msg
+    if note:
+        print(f"({note})")
     HISTORY.append({"role": "assistant", "content": answer})
     return answer, answer
 
@@ -786,7 +751,7 @@ def handle(cmd):
     m = re.match(r"(open|launch|start|play|run)\s+(.+)", c)
     if m:
         r = launch(re.sub(r"^(the|my)\s+", "", m.group(2)))
-        if r.startswith("I don't know") and API_KEY:
+        if r.startswith("I don't know") and ai_ready():
             return ask_ai(cmd)
         return r, r
     if "help" in c:

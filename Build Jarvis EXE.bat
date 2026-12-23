@@ -1,10 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Build JARVIS 4.0
+title Build JARVIS 4.2
 
 echo ======================================================
-echo              BUILDING JARVIS 4.0 EXE
+echo              BUILDING JARVIS 4.2 EXE
 echo ======================================================
 where python >nul 2>nul
 if errorlevel 1 (
@@ -13,6 +13,11 @@ if errorlevel 1 (
   exit /b 1
 )
 
+python install_check.py --python
+if errorlevel 1 (
+  pause
+  exit /b 1
+)
 echo Installing / updating build dependencies...
 python -m pip install --upgrade pip
 python -m pip install --upgrade -r requirements.txt
@@ -72,6 +77,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name Jarvis --s
   --hidden-import keyboard ^
   %PAUDIO_HIDDEN% ^
   --hidden-import jarvis4_core ^
+  --hidden-import jarvis_ai ^
   --hidden-import winreg ^
   jarvis_gui.py
 if errorlevel 1 (
@@ -90,7 +96,7 @@ if errorlevel 1 (
 
 echo.
 echo Creating desktop shortcut...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\JARVIS 4.0.lnk'); $s.TargetPath='%~dp0Jarvis.exe'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0Jarvis.exe'; $s.Save()" >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\JARVIS 4.2.lnk'); $s.TargetPath='%~dp0Jarvis.exe'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0Jarvis.exe'; $s.Save()" >nul 2>nul
 
 echo.
 echo BUILD COMPLETE!
