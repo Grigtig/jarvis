@@ -86,6 +86,7 @@ class Hud(Engine):
         self.minimized = False
         self.closing = False  # True once JARVIS is really exiting, not just hiding
         self.overlay = OverlayThread(ACCENTS[self.accent])
+        self.setups.request_edit = lambda: self.feed.put("setup_edit") or True
 
     window_kind = "main"
 
@@ -147,7 +148,7 @@ class Hud(Engine):
         self.feed.put("look", **{k: look[k] for k in ("image", "seen", "moment", "game", "seconds", "live")})
 
     def show_coach(self):
-        self.feed.put("coach", on=COACH.on, state=COACH.state)
+        self.feed.put("coach", on=COACH.on, state=COACH.state, mode=COACH.mode)
 
     def show_remote(self):
         self.feed.put("remote", **self.remote_state())
@@ -219,7 +220,7 @@ class Hud(Engine):
                 "switches": {"mute": self.muted, "voice_chat": self.voice_chat_enabled, "overlay": self.overlay_enabled,
                              "startup": jarvis_v3.startup_enabled(jarvis), "offline": j4.is_offline_mode(),
                              "coach": COACH.on, "session_spoken": self.session_spoken, "remote": REMOTE.server is not None},
-                "look_hotkey": self.look_hotkey, "coach_state": COACH.state, "update": self.updates.public(), "remote": self.remote_state(),
+                "coach_mode": COACH.mode, "look_hotkey": self.look_hotkey, "coach_state": COACH.state, "update": self.updates.public(), "remote": self.remote_state(),
                 "vision": jarvis.read_settings().get("vision_model") or jarvis_vision.DEFAULT_MODEL,
                 "steam": jarvis.STEAM_PROFILE, "weather": d.get("weather_location", ""),
                 "voice": {"microphone": jarvis.MICROPHONE, "level": float(d.get("wake_sensitivity", 0.55)),
@@ -278,6 +279,23 @@ class Api:
     def save_profile(self, steam, weather): self._hud.call(self._hud.save_profile, steam, weather)
     def save_voice(self, microphone, level, sound):
         return self._hud.call(self._hud.save_voice, microphone, level, sound)
+
+    # Game setups use the same manager in both windows and spoken commands.
+    def game_setups(self): return self._hud.setups.catalog()
+    def save_game_setup(self, setup):
+        try: return self._hud.call(self._hud.setups.save, setup)
+        except (ValueError, TypeError): return "Check the game, volume and coach choices, then try again."
+    def remove_game_setup(self, name): return self._hud.call(self._hud.setups.remove, str(name))
+    def try_game_setup(self, name): return self._hud.call(self._hud.setups.try_now, str(name))
+    def undo_game_setup(self): return self._hud.call(self._hud.setups.undo_try)
+    def coach_mode(self, name):
+        def save():
+            from jarvis_coach import MODES
+            if name not in MODES: return COACH.mode
+            COACH.set_mode(name)
+            jarvis.save_setting("coach_mode", name)
+            return COACH.mode
+        return self._hud.call(save)
 
     def microphones(self):
         try:

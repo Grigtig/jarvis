@@ -15,7 +15,8 @@ import jarvis_sessions
 import jarvis_update
 import jarvis_v3
 import jarvis_vision
-from jarvis_coach import COACH
+import jarvis_setups
+from jarvis_coach import COACH, MODES
 from jarvis_remote import REMOTE
 
 VERSION = jarvis_update.installed_version()
@@ -92,6 +93,9 @@ class Engine:
         COACH.set(False)  # it only ever starts when asked
         COACH.say, COACH.busy, COACH.tell = self.coach_say, self.is_busy, print_line
         COACH.changed = lambda: self.q.put(("call", self.show_coach))
+        COACH.set_mode(settings.get("coach_mode") if isinstance(settings.get("coach_mode"), str) and settings["coach_mode"] in MODES else "general")
+        self.setups = jarvis_setups.Manager(jarvis, tell=lambda text: self.q.put(("alert", text, True)))
+        jarvis_setups.MANAGER = self.setups
         jarvis_vision.ON_LOOK = lambda look: self.q.put(("call", lambda: self.show_look(look)))
         REMOTE.ask = lambda text, run: self.call(self.ask, text, run)
         REMOTE.status = lambda: {"activity": self.doing()}
@@ -597,7 +601,7 @@ class Engine:
         jarvis.STOP_SPEAKING.set()
         jarvis.CANCEL.set()
         self.tracker.on_end = lambda session: None
-        for stop in (lambda: COACH.set(False), self.tracker.finish, lambda: self.wake_listener and self.wake_listener.stop(), jarvis_v3.stop_monitor,
+        for stop in (self.setups.close, lambda: COACH.set(False), self.tracker.finish, lambda: self.wake_listener and self.wake_listener.stop(), jarvis_v3.stop_monitor,
                      j4.stop_smart_monitor, REMOTE.stop, lambda: self.tray_icon and self.tray_icon.stop()):
             try:
                 stop()
@@ -663,6 +667,7 @@ class Engine:
             self.metrics_snapshot = args[0]
             self.show_metrics(args[0])
             self.tracker.feed(args[0])
+            self.setups.feed(args[0])
         elif kind == "session":
             self.give_report(args[0])
         elif kind == "coach_says":
