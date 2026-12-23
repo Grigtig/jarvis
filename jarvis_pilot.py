@@ -123,6 +123,7 @@ class Pilot:
         self.last_use = clock()
         self.generation = 0
         self.lock = threading.Lock()
+        self.picture_lock = threading.Lock()
         self.closed = threading.Event()
         self.pending = None
         self.last_error = ""
@@ -236,11 +237,39 @@ class Pilot:
         if self.cancel.is_set() or generation != self.generation:
             raise Refuse("Stopped.")
 
-    def _find(self, window, name):
+    def _find(self, window, name, generation, deadline):
         targets = self.desktop.find(window, name)
         if len(targets) > 1:
             raise Refuse(f"More than one {name} is visible. Please click the one you mean.")
-        return targets[0] if targets else self.desktop.picture(window, name)
+        if targets:
+            return targets[0]
+        # A slow model never holds the stop path or accepts another queued job.
+        # The abandoned local request may finish in the background, but cannot act.
+        if not self.picture_lock.acquire(blocking=False):
+            raise Refuse("The previous screen look is still finishing. Please try again shortly.")
+        done, box = threading.Event(), {}
+        def look():
+            import jarvis_ai
+            try:
+                box["target"] = self.desktop.picture(window, name)
+            except jarvis_ai.AIError as error:
+                box["error"] = Refuse(str(error))
+            except Exception as error:
+                box["error"] = error
+            finally:
+                self.picture_lock.release()
+                done.set()
+        threading.Thread(target=look, daemon=True, name="PilotTargetLook").start()
+        while not done.wait(.025):
+            if self.cancel.is_set() or not self.on or generation != self.generation:
+                raise Refuse("Stopped.")
+            if self.clock() > deadline:
+                raise Refuse("That mouse request timed out. Please ask again.")
+            if self.desktop.front() != window:
+                raise Refuse("The front window changed. Please ask again.")
+        if "error" in box:
+            raise box["error"]
+        return box["target"]
 
     def _run(self, plan, generation, deadline, approved=None):
         import jarvis
@@ -254,7 +283,7 @@ class Pilot:
                     self.desktop.scroll(name, lambda: self._check(window, generation, deadline))
                     done.append("Scrolled down." if name < 0 else "Scrolled up.")
                 else:
-                    target = self._find(window, name)
+                    target = self._find(window, name, generation, deadline)
                     self._check(window, generation, deadline)
                     if PRIVATE.search(target.name) or PRIVATE_CONTENT.search(target.context):
                         raise Refuse("Please handle private or security screens yourself.")
@@ -283,7 +312,7 @@ class Pilot:
                             self.pending = jarvis.question()["id"]
                             return " ".join(done + [answer])
                     # A second independent read. Never click stale coordinates or a new window.
-                    again = self._find(window, name)
+                    again = self._find(window, name, generation, deadline)
                     if again != target:
                         raise Refuse("That target changed. Please ask again.")
                     self._check(window, generation, deadline)
@@ -636,7 +665,9 @@ while($true) {
                 if word=="READY":
                     ok.append(True); ready.set()
                 elif word=="STOP":
-                    self.stopped()
+                    import jarvis
+                    if not jarvis.SPEAKING.is_set():
+                        self.stopped()  # never recognise JARVIS's own reply as Ethan
             ready.set()
             if ok:
                 self.stopped()  # losing the stop microphone must stop the pilot too

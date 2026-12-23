@@ -344,3 +344,23 @@ def test_the_launcher_itself_is_allowed(game_sources,monkeypatch):
     import jarvis_apps
     monkeypatch.setattr(jarvis_apps,'app_of',lambda *args:{'label':'Steam'})
     assert not p.foreground_is_game('steam.exe',r'C:\Steam\steam.exe')
+
+
+def test_slow_local_vision_cannot_hold_stop_or_click_later(pilot):
+    pilot,d=pilot;pilot.set(True)
+    started,finish=threading.Event(),threading.Event()
+    def picture(*args):
+        started.set();finish.wait(2)
+        return p.Target('Audio',(-1450,400,-1350,450),picture=True)
+    d.picture=picture
+    result=[]
+    def request():
+        token=p.LOCAL_INPUT.set(True)
+        try: result.append(pilot.handle('click Audio'))
+        finally: p.LOCAL_INPUT.reset(token)
+    job=threading.Thread(target=request);job.start()
+    assert started.wait(1)
+    pilot.stop();job.join(.3)
+    assert not job.is_alive() and result==['Stopped.'] and not d.actions
+    finish.set()
+    assert not d.actions
