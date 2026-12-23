@@ -364,3 +364,12 @@ def test_slow_local_vision_cannot_hold_stop_or_click_later(pilot):
     assert not job.is_alive() and result==['Stopped.'] and not d.actions
     finish.set()
     assert not d.actions
+
+
+@pytest.mark.parametrize('program,folder', [('wallpaper64.exe','wallpaper_engine'),('LosslessScaling.exe','Lossless Scaling'),('vrmonitor.exe','SteamVR')])
+def test_steam_tools_are_not_games_even_if_the_monitor_says_so(game_sources,monkeypatch,program,folder):
+    import jarvis_v3
+    monkeypatch.setattr(jarvis_v3,'installed_steam_games',lambda *args:[{'root':r'D:\SteamLibrary'}])
+    monkeypatch.setattr(jarvis_v3,'latest',lambda:{'game_exe':program})
+    monkeypatch.setattr(jarvis_v3,'detect_game',lambda *args:{'exe':program})
+    assert not p.foreground_is_game(program,rf'D:\SteamLibrary\steamapps\common\{folder}\bin\{program}')

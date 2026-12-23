@@ -12,11 +12,13 @@ import jarvis
 import jarvis4_core as j4
 import jarvis_ai
 import jarvis_sessions
+import jarvis_setups
 import jarvis_update
 import jarvis_v3
 import jarvis_vision
 import jarvis_pilot
-from jarvis_coach import COACH
+import jarvis_warnings
+from jarvis_coach import COACH, MODES
 from jarvis_remote import REMOTE
 
 VERSION = jarvis_update.installed_version()
@@ -90,11 +92,15 @@ class Engine:
         self.overlay_enabled = bool(settings.get("overlay", True))
         self.look_hotkey = settings.get("look_hotkey", "f8")
         self.session_spoken = bool(settings.get("session_spoken", True))
+        self.warnings = jarvis_warnings.Warnings(settings, changed=lambda state: self.q.put(("warning_settings", state)))
         self.tracker = jarvis_sessions.Tracker(on_end=lambda session: self.q.put(("session", session)))
         COACH.set(False)  # it only ever starts when asked
         COACH.say, COACH.busy, COACH.tell = self.coach_say, self.is_busy, print_line
         COACH.changed = lambda: self.q.put(("call", self.show_coach))
-        jarvis_vision.ON_LOOK = lambda look: self.q.put(("call", lambda: self.show_look(look)))
+        jarvis_vision.ON_LOOK = lambda look: self.q.put(("call", lambda: (self.warnings.saw(look), self.show_look(look))))
+        COACH.set_mode(settings.get("coach_mode") if isinstance(settings.get("coach_mode"), str) and settings["coach_mode"] in MODES else "general")
+        self.setups = jarvis_setups.Manager(jarvis, tell=lambda text: self.q.put(("alert", text, True)))
+        jarvis_setups.MANAGER = self.setups
         REMOTE.ask = lambda text, run: self.call(self.ask, text, run)
         REMOTE.status = lambda: {"activity": self.doing()}
         REMOTE.changed = lambda: self.q.put(("call", self.show_remote))
@@ -145,6 +151,7 @@ class Engine:
     def show_alert(self): pass
     def show_look(self, look): pass               # he looked at the screen
     def show_coach(self): pass                    # Live Coach changed
+    def show_warning_settings(self, state): pass   # warning voice/settings changes
     def show_remote(self): pass                   # the phone remote or its phones changed
     def show_update(self):                        # self.updates changed
         u = self.updates
@@ -241,8 +248,10 @@ class Engine:
         # Remote, plugins, routines, coaching and AI replies keep the existing router.
         token = jarvis_pilot.LOCAL_INPUT.set(run is None)
         try:
-            answer = self.pilot.handle(text) if run is None else None
-            res = (answer, answer) if answer is not None else (run or jarvis.handle)(text)
+            pilot = getattr(self, "pilot", None)
+            answer = pilot.handle(text) if run is None and pilot else None
+            warnings = self.call(self.warnings.handle, text, self.metrics_snapshot) if getattr(self, "warnings", None) else None
+            res = (answer, answer) if answer is not None else warnings or (run or jarvis.handle)(text)
         finally:
             jarvis_pilot.LOCAL_INPUT.reset(token)
         if res is None:
@@ -627,7 +636,7 @@ class Engine:
         jarvis.STOP_SPEAKING.set()
         jarvis.CANCEL.set()
         self.tracker.on_end = lambda session: None
-        for stop in (lambda: COACH.set(False), self.tracker.finish, lambda: self.wake_listener and self.wake_listener.stop(), jarvis_v3.stop_monitor,
+        for stop in (self.setups.close, lambda: COACH.set(False), self.tracker.finish, lambda: self.wake_listener and self.wake_listener.stop(), jarvis_v3.stop_monitor,
                      j4.stop_smart_monitor, REMOTE.stop, lambda: self.tray_icon and self.tray_icon.stop()):
             try:
                 stop()
@@ -695,6 +704,10 @@ class Engine:
             self.metrics_snapshot = args[0]
             self.show_metrics(args[0])
             self.tracker.feed(args[0])
+            self.warnings.deliver(self, args[0])
+            self.setups.feed(args[0])
+        elif kind == "warning_settings":
+            self.show_warning_settings(args[0])
         elif kind == "session":
             self.give_report(args[0])
         elif kind == "coach_says":

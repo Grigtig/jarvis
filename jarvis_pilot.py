@@ -366,6 +366,8 @@ def foreground_is_game(name, path, command_line=()):
     import jarvis_apps
     import jarvis_games
     import jarvis_v3
+    if jarvis_games.is_tool(program=name, path=path):
+        return False
     if jarvis_apps.app_of(name, path):
         return False  # the actual Steam/Epic/Xbox launchers remain usable
     if name.lower() in jarvis_v3.KNOWN_GAME_PROCESSES:

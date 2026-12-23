@@ -93,7 +93,7 @@ def installed_steam_games(jv):
                 raw = acf.read_text(errors="ignore")
                 name = re.search(r'"name"\s+"([^"]+)"', raw)
                 appid = re.search(r'"appid"\s+"(\d+)"', raw)
-                if name and appid:
+                if name and appid and not jarvis_games.is_tool(name.group(1)):
                     games.append({"name": name.group(1), "appid": appid.group(1), "root": str(library)})
     except Exception:
         pass
@@ -113,15 +113,15 @@ def detect_game(jv=None):
         pass
     ignored = {"steam.exe", "steamwebhelper.exe", "explorer.exe", "discord.exe", "chrome.exe",
                "msedge.exe", "opera.exe", "spotify.exe", "searchhost.exe", "taskmgr.exe",
-               "python.exe", "jarvis.exe", "wallpaper32.exe", "wallpaper64.exe", "dwm.exe", "nvcontainer.exe"}
+               "python.exe", "jarvis.exe", "dwm.exe", "nvcontainer.exe"}
     for proc in psutil.process_iter(["name", "exe", "memory_info"]):
         try:
             name = (proc.info.get("name") or "").strip()
             exe = proc.info.get("exe") or ""
             if not name or name.lower() in ignored or name.lower().endswith(("crashhandler.exe", "launcher.exe")):
                 continue
-            if jarvis_apps.app_of(name, exe):
-                continue  # Steam also installs OBS, and that isn't a game
+            if jarvis_apps.app_of(name, exe) or jarvis_games.is_tool(program=name, path=exe):
+                continue  # Steam also installs OBS and Wallpaper Engine, and those aren't games
             low = exe.lower()
             matching_root = next((root for root in steam_roots if root in low), None)
             mapped_name, pack = KNOWN_GAME_PROCESSES.get(name.lower()), None

@@ -218,7 +218,7 @@ function showSettings(open) {
   clearInterval(aiTimer);
   $("pair-code").hidden = true;
   $("pair-note").textContent = "";
-  if (open) { checkModels(); loadMics(); pollDownload(); aiTimer = setInterval(pollDownload, 700); }
+  if (open) { loadSetups(); checkModels(); loadMics(); pollDownload(); aiTimer = setInterval(pollDownload, 700); }
   else $("open-settings").focus();
 }
 function tab(name) {
@@ -288,6 +288,7 @@ function buildSettings() {
   $("profile-save").onclick = async () => { await api.save_profile($("steam").value, $("weather").value); tell("Saved."); };
   $("hotkey-change").onclick = () => { $("hotkey-help").textContent = "Press the keys you want, then let go."; api.change_hotkey(false); };
   buildGaming();
+  buildSetups();
   buildUpdates();
 
   $("mic-level").value = state.voice.level;
@@ -386,7 +387,66 @@ function showVision() {
   $("vision-download").disabled = !missing || job.running;
   $("vision-note").textContent = ai.installed == null ? ai.problem || "" : missing ? `Not downloaded yet. ${ai.suggested[now] || ""}` : "Ready.";
 }
+function showWarnings() {
+  $("warning-heat").setAttribute("aria-checked", state.warnings.heat);
+  $("warning-fps").setAttribute("aria-checked", state.warnings.fps);
+  $("warning-limit").value = state.warnings.limit;
+}
+let setups = { games: [], setups: {}, apps: [] };
+async function loadSetups(preferCurrent = false) {
+  try {
+    const previous = $("setup-game").value;
+    setups = await api.game_setups();
+    $("setup-game").replaceChildren(...setups.games.map((n) => new Option(n, n)));
+    const wanted = preferCurrent ? setups.current : previous;
+    $("setup-game").value = setups.games.includes(wanted) ? wanted : setups.current || setups.games[0] || "";
+    $("setup-apps").replaceChildren(...setups.apps.map((name) => {
+      const input = make("input", { type: "checkbox", value: name });
+      return make("label", {}, input, document.createTextNode(name.replace(/\b\w/g, (c) => c.toUpperCase())));
+    }));
+    showSetup();
+  } catch (e) { $("setup-note").textContent = "Couldn't load game setups. Try Refresh games."; }
+}
+function showSetup() {
+  const name = $("setup-game").value, saved = Object.values(setups.setups).find((s) => s.name === name);
+  $("setup-empty").textContent = !name ? "No games found yet. Start your game, then press Refresh games. Roblox is included while running." : saved ? "Your saved choices are below." : "No setup saved for this game yet. Leave any choice off to keep it unchanged.";
+  for (const id of ["setup-save", "setup-remove", "setup-try"]) $(id).disabled = !name;
+  $("setup-remove").disabled = !saved;
+  $("setup-try").disabled = !saved;
+  $("setup-volume-on").checked = saved?.volume != null;
+  $("setup-volume").value = saved?.volume ?? 50;
+  $("setup-volume").disabled = !$("setup-volume-on").checked;
+  $("setup-volume-out").textContent = $("setup-volume").value + "%";
+  $("setup-coach").value = saved?.coach ?? "";
+  for (const input of $("setup-apps").querySelectorAll("input")) input.checked = (saved?.apps || []).includes(input.value);
+}
+function buildSetups() {
+  $("coach-mode").value = state.coach_mode || "general";
+  $("coach-mode").onchange = async () => { $("coach-mode").value = await api.coach_mode($("coach-mode").value); };
+  $("setup-game").onchange = () => { $("setup-note").textContent = ""; showSetup(); };
+  $("setup-refresh").onclick = () => loadSetups();
+  $("setup-volume-on").onchange = () => { $("setup-volume").disabled = !$("setup-volume-on").checked; };
+  $("setup-volume").oninput = () => { $("setup-volume-out").textContent = $("setup-volume").value + "%"; };
+  $("setup-save").onclick = async () => {
+    const value = { name: $("setup-game").value, volume: $("setup-volume-on").checked ? Number($("setup-volume").value) : null,
+      apps: [...$("setup-apps").querySelectorAll("input:checked")].map((n) => n.value), coach: $("setup-coach").value || null, mode: state.coach_mode || "general" };
+    $("setup-note").textContent = await api.save_game_setup(value);
+    await loadSetups();
+  };
+  $("setup-remove").onclick = async () => { $("setup-note").textContent = await api.remove_game_setup($("setup-game").value); await loadSetups(); };
+  $("setup-try").onclick = async () => { $("setup-note").textContent = await api.try_game_setup($("setup-game").value); };
+  $("setup-undo").onclick = async () => { $("setup-note").textContent = await api.undo_game_setup(); };
+}
 function buildGaming() {
+  for (const kind of ["heat", "fps"]) document.getElementById(`warning-${kind}`).onclick = async () => {
+    state.warnings = await api.warning(kind, !state.warnings[kind]); showWarnings();
+  };
+  $("warning-save").onclick = async () => {
+    const value = Number($("warning-limit").value);
+    if (!Number.isInteger(value) || value < 60 || value > 89) { $("warning-problem").textContent = "Choose a whole number from 60 to 89."; return; }
+    state.warnings = await api.warning("limit", value); showWarnings(); $("warning-problem").textContent = "Saved.";
+  };
+  showWarnings();
   $("look-change").onclick = () => { $("look-help").textContent = "Press the key you want, then let go."; api.change_hotkey(true); };
   $("vision-model").onchange = async () => { state.vision = $("vision-model").value; await api.save_vision(state.vision); showVision(); };
   $("vision-download").onclick = async () => { $("vision-progress").textContent = await api.download($("vision-model").value); pollDownload(); };
@@ -419,6 +479,7 @@ function showPilot(p) {
 }
 const HANDLERS = {
   pilot(p) { state.pilot = p; showPilot(p); },
+  warnings(e) { state.warnings = e.state; showWarnings(); },
   line: addLine,
   question: showQuestion,
   card({ key, text }) { cards[key] = text; if (key === feed) showFeed(); },
@@ -433,7 +494,8 @@ const HANDLERS = {
   wake({ on, state: s }) { state.wake = { on, state: s }; showWake(); },
   hotkey({ combo, look }) { showHotkey(combo, look); },
   look: showLook,
-  coach({ on, state: s }) { state.coach_state = s; showSwitch("coach", on); showCoach(on); },
+  coach({ on, state: s, mode }) { if (mode) { state.coach_mode = mode; $("coach-mode").value = mode; } state.coach_state = s; showSwitch("coach", on); showCoach(on); },
+  setup_edit() { showSettings(true); tab("Game setups"); loadSetups(true); },
   remote(r) { state.remote = r; showSwitch("remote", r.on); showRemote(); },
   update({ kind, ...u }) { showUpdate(u); },
   failed() { orb.fail = 0; showActivity(); setTimeout(showActivity, 2700); },

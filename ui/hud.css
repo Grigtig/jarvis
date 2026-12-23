@@ -177,3 +177,11 @@ input[type=range] { width: 100%; accent-color: var(--accent); background: none; 
 @media (max-height: 900px) { #screen-image { max-height: 92px; } #screen .note { -webkit-line-clamp: 1; } }
 @media (max-height: 760px) { #screen:not([hidden]) + .feeds { display: none; } .gauge { padding: 2px 0; } .fps b { font-size: 34px; } }
 @media (prefers-reduced-motion: reduce) { #rings * { animation: none !important; } }
+
+/* Game setups reuse the settings controls and colours. */
+.setup-apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
+#settings .setup-apps label { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+#settings .setup-apps input, #settings #setup-volume-on { width: auto; padding: 0; accent-color: var(--accent); }
+#setup-game { flex: 1; min-width: 0; }
+#setup-volume { flex: 1; }
+#setup-volume-out { min-width: 44px; }
