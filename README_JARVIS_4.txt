@@ -39,7 +39,9 @@ NEW IN 8.0
 - Coach modes: "combat mode", "strategy mode", "exploration mode", "general mode".
 - Pilot mode. Say "pilot mode on", then "click Library" or "scroll down". It is off
   until you ask, works in Windows and apps, and pauses while a game is in front.
-  Move your mouse to stop an action. He asks before risky buttons.
+  Move your mouse to stop an action. "Stop" or Escape turns it off; saying "stop"
+  needs Windows English speech. He asks before risky buttons, and before any button
+  he had to find by looking at a picture of the window.
 - Wallpaper Engine and other Steam tools no longer count as games.
 
 NEW IN 7.2

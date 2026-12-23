@@ -23,6 +23,7 @@ class Desktop:
         self.released = 0
         self.blocked = ""
         self.pictures = 0
+        self.looks_same = True
         self.change = None
         self.watching = False
 
@@ -45,6 +46,7 @@ class Desktop:
     def picture(self, window, name):
         self.pictures += 1
         return p.Target("Audio", (-1450, 400, -1350, 450), picture=True)
+    def still(self, window, target): return self.looks_same
     def act(self, window, target, action, check):
         check(); self.actions.append((action, target.name))
     def scroll(self, count, check): check(); self.actions.append(("scroll", count))
@@ -128,7 +130,7 @@ def test_risky_surroundings_also_ask(pilot):
 def test_picture_suggestions_always_ask_and_recheck(pilot):
     pilot, d = pilot; pilot.set(True)
     assert "possible Audio" in pilot.handle("click Audio") and not d.actions
-    assert "Clicked Audio" in pilot.handle("yes") and d.pictures == 3
+    assert "Clicked Audio" in pilot.handle("yes") and d.pictures == 1
     assert d.actions == [("click", "Audio")]
 
 
@@ -288,6 +290,21 @@ $f.Add_Shown({$f.Activate();$f.BringToFront()});[System.Windows.Forms.Applicatio
         finally:
             p.LOCAL_INPUT.reset(token)
         assert pilot.on and desktop.hooks == [] and desktop.thread is None
+        # A picture target: only the AI's answer is made up. Screenshot, question, second look and click are real.
+        import jarvis_ai, jarvis_vision
+        l,t,r,b=window.rect; box=targets[0].rect
+        spot=[(box[0]-l)*1000/(r-l),(box[1]-t)*1000/(b-t),(box[2]-l)*1000/(r-l),(box[3]-t)*1000/(b-t)]
+        monkeypatch.setattr(jarvis_vision,'model',lambda: 'test')
+        monkeypatch.setattr(jarvis_ai,'chat',lambda *a,**k: json.dumps({'private_screen':False,'found':True,'unique':True,'confidence':.99,'text':'the big button','nearby':'','box':spot}))
+        log.unlink(); token = p.LOCAL_INPUT.set(True)
+        try:
+            assert 'possible the big button' in pilot.handle('click the big button') and not log.exists()
+            assert pilot.handle('yes') == 'Clicked the big button.'
+        finally:
+            p.LOCAL_INPUT.reset(token)
+        end=time.monotonic()+3
+        while not log.exists() and time.monotonic()<end: time.sleep(.02)
+        assert log.read_text()=='clicked'
         # Stop an accepted real job, then confirm the hook handles are gone.
         responses=[]
         def request():
@@ -497,3 +514,49 @@ def test_pilot_answer_does_not_run_warning_handler(pilot,monkeypatch):
     monkeypatch.setattr(jarvis,'say',lambda *args:None)
     e.command('click Play')
     assert d.actions==[('click','Play')]
+
+
+def test_a_picture_target_that_changed_after_the_question_is_not_clicked(pilot):
+    pilot, d = pilot; pilot.set(True); d.targets = []
+    assert "possible Audio" in pilot.handle("click Audio")
+    d.looks_same = False
+    assert "changed" in pilot.handle("yes") and not d.actions
+
+
+def test_changing_text_elsewhere_does_not_stop_a_click(pilot):
+    """A clock or download counter in the same window, and Spotify's song title."""
+    pilot, d = pilot; pilot.set(True); seconds = iter(range(100))
+    def find(window, name):
+        n = next(seconds)
+        d.window = p.Window(1, 55, f"Song {n}", d.window.rect)
+        return [p.Target("Delete", (-1500, 200, -1400, 250), f"0:{n}")]
+    d.find = find
+    assert "Delete?" in pilot.handle("click Delete")
+    assert pilot.handle("yes") == "Clicked Delete." and d.actions == [("click", "Delete")]
+
+
+def test_a_named_target_that_moved_after_the_question_is_not_clicked(pilot):
+    pilot, d = pilot; pilot.set(True)
+    d.targets = [p.Target("Delete", (-1500, 200, -1400, 250))]
+    pilot.handle("click Delete")
+    d.targets = [p.Target("Delete", (-1500, 300, -1400, 350))]
+    assert "changed" in pilot.handle("yes") and not d.actions
+
+
+def test_a_title_that_turns_private_is_checked_again(pilot):
+    pilot, d = pilot; pilot.set(True); seen = []
+    d.safe = lambda window: seen.append(window.title)
+    d.change = lambda: setattr(d, "window", p.Window(1, 55, "Sign in", d.window.rect))
+    pilot.handle("click Play")
+    assert "Sign in" in seen
+
+
+def test_looks_compare_the_spot_not_the_exact_pixels():
+    from PIL import Image, ImageDraw
+    a = Image.new("RGB", (300, 200), "navy"); ImageDraw.Draw(a).rectangle((100, 80, 200, 110), fill="cyan")
+    ImageDraw.Draw(a).text((130, 88), "PLAY", fill="black")
+    spot = (100, 80, 200, 110)
+    b = a.copy(); ImageDraw.Draw(b).text((5, 5), "12:01", fill="white")
+    assert p.same_look(p.small_look(a, spot), p.small_look(b, spot))
+    assert not p.same_look(p.small_look(a, spot), p.small_look(Image.new("RGB", (300, 200), "navy"), spot))
+    assert not p.same_look(b"", b"")
