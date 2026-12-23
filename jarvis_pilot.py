@@ -90,7 +90,7 @@ def picture_target(raw, window, size):
     """qwen3-vl's native grounding uses 0..1000; our schema declares that space.
     Reference: github.com/QwenLM/Qwen3-VL/issues/1560
 
-    Map normalized image coordinates into the captured PHYSICAL client rectangle;
+    Map normalized image coordinates into the captured PHYSICAL window rectangle;
     never multiply by a guessed DPI scale. Negative desktop origins are preserved.
     """
     try:
@@ -287,7 +287,7 @@ class Pilot:
                     self._check(window, generation, deadline)
                     if PRIVATE.search(target.name) or PRIVATE_CONTENT.search(target.context):
                         raise Refuse("Please handle private or security screens yourself.")
-                    if action != "move" and (target.picture or not target.name or RISK.search(target.name + " " + target.context)):
+                    if action != "move" and (target.picture or not target.name or re.search(r"\b(close|exit|quit)\b", target.name, re.I) or RISK.search(target.name + " " + target.context)):
                         if approved != (window, target, action):
                             description = target.name or name
                             x, y = target.point
@@ -398,6 +398,7 @@ class WindowsDesktop:
             ("WindowFromPoint", P, [w.POINT]), ("GetWindowThreadProcessId", w.DWORD,[P,ctypes.POINTER(w.DWORD)]),
             ("GetWindowTextW",ctypes.c_int,[P,w.LPWSTR,ctypes.c_int]),
             ("GetClientRect", w.BOOL,[P,ctypes.POINTER(w.RECT)]),
+            ("GetWindowRect", w.BOOL,[P,ctypes.POINTER(w.RECT)]),
             ("ClientToScreen",w.BOOL,[P,ctypes.POINTER(w.POINT)]),
             ("SetThreadDpiAwarenessContext",P,[P]),
             ("CallNextHookEx",ctypes.c_ssize_t,[P,ctypes.c_int,w.WPARAM,w.LPARAM]),
@@ -440,10 +441,11 @@ class WindowsDesktop:
                 raise Refuse("I can't control this screen. Please do that yourself.")
             pid=w.DWORD(); u.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
             title=ctypes.create_unicode_buffer(1024); u.GetWindowTextW(hwnd,title,1024)
-            r=w.RECT(); p=w.POINT()
-            if not u.GetClientRect(hwnd,ctypes.byref(r)) or not u.ClientToScreen(hwnd,ctypes.byref(p)):
+            r=w.RECT()
+            if not u.GetWindowRect(hwnd,ctypes.byref(r)):
                 raise Refuse("I can't read that window.")
-            return Window(hwnd,pid.value,title.value,(p.x,p.y,p.x+r.right,p.y+r.bottom))
+            # Native menu bars live outside the client area (for example Notepad).
+            return Window(hwnd,pid.value,title.value,(r.left,r.top,r.right,r.bottom))
         finally:
             self.u.SetThreadDpiAwarenessContext(old)
 
@@ -559,7 +561,8 @@ class WindowsDesktop:
                 time.sleep(.008)
             if action=="move":
                 return
-            if self.u.GetAncestor(self.u.WindowFromPoint(self.w.POINT(x,y)),2)!=window.hwnd:
+            hit=self.u.WindowFromPoint(self.w.POINT(x,y))
+            if self.u.GetAncestor(hit,2)!=window.hwnd and self.u.GetAncestor(hit,3)!=window.hwnd:
                 raise Refuse("Something covers that target. Please ask again.")
             down,up=(8,16) if action=="right-click" else (2,4)
             for _ in range(2 if action=="double-click" else 1):

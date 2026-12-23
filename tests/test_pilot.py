@@ -250,6 +250,7 @@ def test_real_windows_mouse_and_named_button(tmp_path, monkeypatch):
     code=r'''
 Add-Type -AssemblyName System.Windows.Forms
 $f=[System.Windows.Forms.Form]::new();$f.Text='Pilot mouse test';$f.Width=600;$f.Height=400
+$menu=[System.Windows.Forms.MainMenu]::new();$item=[System.Windows.Forms.MenuItem]::new('Tools');$menu.MenuItems.Add($item) | Out-Null;$f.Menu=$menu
 $b=[System.Windows.Forms.Button]::new();$b.Text='Play';$b.Left=150;$b.Top=100;$b.Width=100
 $b.Add_Click({[IO.File]::WriteAllText('LOG','clicked')});$f.Controls.Add($b)
 $f.Add_Shown({$f.Activate();$f.BringToFront()});[System.Windows.Forms.Application]::Run($f)
@@ -264,6 +265,8 @@ $f.Add_Shown({$f.Activate();$f.BringToFront()});[System.Windows.Forms.Applicatio
             time.sleep(.2)
         assert window.title=='Pilot mouse test'
         desktop.safe(window)
+        menus=desktop.find(window,'Tools')
+        assert len(menus)==1  # Native menu bar, outside GetClientRect.
         targets=desktop.find(window,'Play')
         assert len(targets)==1
         desktop.act(window,targets[0],'click',lambda: None)
