@@ -1,3 +1,5 @@
-- JARVIS recognises Epic Games, the Xbox app, Spotify, Opera GX, Modrinth and OBS. Open them, close them, or ask what's running.
-- Modrinth modpacks are in "my games". Say "play" and the modpack's name to start one.
-- The window shows which of these apps are running.
+- JARVIS recognises Epic Games, the Xbox app, Spotify, Opera GX, Modrinth and OBS. Open them, close them, or ask "what apps are open".
+- Your Modrinth modpacks are in "my games". Say "play" and the modpack's name to start one.
+- He recognises games installed by Epic Games and the Xbox app, and can start them by name.
+- He asks before he closes an app or game. Say yes or no, or press the button.
+- A routine that closes apps asks once, before it starts.
