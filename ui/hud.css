@@ -132,6 +132,9 @@ kbd { font: 500 13px Chakra, sans-serif; opacity: .75; }
 #log .you { margin-left: 32px; padding: 8px 12px; background: var(--raised); }
 #log .jarvis { padding-left: 12px; box-shadow: inset 2px 0 var(--accent); }
 #log .dim { font-size: 13px; color: var(--dim); margin-bottom: 8px; }
+#question { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; margin: 0 14px; padding: 12px; background: var(--raised); box-shadow: inset 2px 0 var(--warn); }
+#question[hidden] { display: none; }
+#question p { margin: 0; overflow-wrap: anywhere; }
 #ask { display: grid; grid-template-columns: 1fr auto; padding: 12px 14px 14px; gap: 8px; }
 #ask input, #settings input:not([type=range]), select { width: 100%; padding: 10px 12px; background: #020509; }
 input::placeholder { color: var(--dim); }

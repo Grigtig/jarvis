@@ -1,5 +1,3 @@
-- JARVIS is now a normal Windows app with an installer. No Python and no .bat files.
-- Updates arrive inside JARVIS, in Settings, Updates.
-- If a new version won't open, JARVIS goes back to the one you had.
-- The FPS permission is now a button in Settings, Gaming.
-- Opening JARVIS twice shows the one that is already running.
+- JARVIS asks before he closes an app or game. Say yes or no, or press the button.
+- He recognises games installed by Epic Games and the Xbox app, and can start them by name.
+- A routine that closes apps asks once, before it starts.

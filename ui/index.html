@@ -60,6 +60,11 @@
 
   <aside id="chat" aria-label="Conversation">
     <div id="log" tabindex="0" role="log"></div>
+    <div id="question" role="group" aria-labelledby="question-text" hidden>
+      <p id="question-text"></p>
+      <button type="button" id="answer-yes">Yes</button>
+      <button type="button" id="answer-no">No</button>
+    </div>
     <form id="ask">
       <input id="text" autocomplete="off" placeholder="Ask JARVIS anything" aria-label="Ask JARVIS anything">
       <button>Send</button>

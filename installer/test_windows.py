@@ -2,8 +2,8 @@
 it removes JARVIS at the end, so don't run it on a PC where you use JARVIS.
 
 python installer/test_windows.py <folder with JARVIS-Setup-*.exe> <folder for pictures>
-The folder has the real installer plus three made from the same files: 7.0.1 (good), 7.0.2 (Jarvis.exe is damaged)
-and 7.0.3 (the main window can't open).
+The folder has the published 7.0, the new installer and two made from its files: <new>.2 (Jarvis.exe is damaged)
+and <new>.3 (the main window can't open).
 """
 import functools
 import http.server
@@ -26,7 +26,7 @@ import manifest
 from playwright.sync_api import sync_playwright
 
 SETUPS, PICTURES = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-FIRST = ju.installed_version()
+FIRST, NEW = "7.0", ju.installed_version()
 APP = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "JARVIS"
 DATA = Path(os.environ["APPDATA"]) / "JARVIS"
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -166,6 +166,39 @@ def update_log():
         return []
 
 
+def closing_asks_first():
+    """Types to the installed JARVIS and presses his real Yes and No buttons, with Notepad open."""
+    def notepads():
+        return [p for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower() == "notepad.exe"]
+
+    subprocess.Popen(["notepad.exe"])
+    if not check("Notepad is open for the test", wait(notepads, 30)):
+        return
+    time.sleep(3)
+    with Window() as page:
+        def tell(text):
+            def sent():
+                page.locator("#text").fill(text)
+                page.locator("#ask button").click()
+                time.sleep(1)
+                return page.locator("#text").input_value() == ""
+            wait(sent, 60)
+            page.locator("#question").wait_for(timeout=30000)
+
+        tell("force close notepad")
+        time.sleep(3)
+        picture("5-asks-first")
+        check("JARVIS asks before he closes an app", notepads() and "Force close Notepad?" in page.locator("#question-text").inner_text())
+        page.locator("#answer-no").click()
+        page.locator("#question").wait_for(state="hidden", timeout=60000)
+        time.sleep(4)
+        check("No leaves it open", notepads() and "leave Notepad open" in page.locator("#log").inner_text())
+        tell("force close notepad")
+        page.locator("#answer-yes").click()
+        check("Yes closes it", wait(lambda: not notepads(), 60))
+        check("He says that it is closed", wait(lambda: "Notepad is closed." in page.locator("#log").inner_text(), 20))
+
+
 def main():
     FEED.mkdir(exist_ok=True)
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(FEED))
@@ -206,18 +239,18 @@ def main():
     time.sleep(8)
     check("Opening it twice leaves one running", running() == 1, f"{running()} running")
 
-    offer("7.0.1", "- Test version.", spoil=True)
+    offer(NEW, "- Test version.", spoil=True)
     with Window() as page:
         press_update(page)
         said = wait(lambda: "altered" in (page.locator("#update-status").text_content() or "") and page.locator("#update-status").text_content(), 120)
         check("An altered download is refused", said and opened(FIRST), said or "")
-        offer("7.0.1", "- Test version.\n- It shows that an update arrives inside JARVIS.")
+        offer(NEW, (ROOT / "installer/notes.txt").read_text(encoding="utf-8"))
         page.locator("#update-check").click()
         page.locator("#update-get").wait_for(timeout=30000)
         picture("2-update-offered")
         page.locator("#update-get").click()
-    done = wait(lambda: opened("7.0.1") or "going back" in " ".join(update_log()), 300)
-    if not check("Update 7.0.1 installs and JARVIS opens again", done and opened("7.0.1"), update_log()):
+    done = wait(lambda: opened(NEW) or "going back" in " ".join(update_log()), 300)
+    if not check(f"Update {FIRST} to {NEW} installs and JARVIS opens again", done and opened(NEW), update_log()):
         for path in (ju.UPDATES / "opened.json", ju.UPDATES / "result.json", ju.UPDATES / "plan.json", APP / "_internal/version.txt"):
             print(f"  {path.name}: {path.read_text(encoding='utf-8') if path.is_file() else 'missing'}")
         print("  " + ", ".join(p.name for p in ju.UPDATES.iterdir()))
@@ -228,13 +261,15 @@ def main():
     check("Settings and memories survive the update", kept())
     check("One JARVIS is running after the update", running() == 1, f"{running()} running")
 
-    for bad, how in (("7.0.2", "a version that won't start"), ("7.0.3", "a version whose main window won't open")):
+    closing_asks_first()
+
+    for bad, how in ((f"{NEW}.2", "a version that won't start"), (f"{NEW}.3", "a version whose main window won't open")):
         offer(bad, "- A broken test version.")
         was = ju.read_json(ju.UPDATES / "opened.json").get("pid")
         with Window() as page:
             press_update(page)
-        back = wait(lambda: (d := opened("7.0.1")) and d["pid"] != was, 420)
-        check(f"With {how}, JARVIS goes back to 7.0.1", back, update_log())
+        back = wait(lambda: (d := opened(NEW)) and d["pid"] != was, 420)
+        check(f"With {how}, JARVIS goes back to {NEW}", back, update_log())
         time.sleep(6)
         picture(f"4-back-from-{bad}")
         with Window() as page:

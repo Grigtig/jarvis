@@ -32,6 +32,12 @@ from pathlib import Path
 
 import jarvis4_core as j4
 import jarvis_ai
+import jarvis_games
+
+try:
+    import psutil
+except ImportError:
+    psutil = None
 
 # ----------------------------------------------------------------- CONFIG
 VOICE = "en-GB-RyanNeural"   # British male. Other male options: en-US-GuyNeural, en-AU-WilliamNeural
@@ -665,23 +671,23 @@ def launch(query):
             return f"Opening {match[0]}."
         except Exception as e:
             return f"I couldn't open {match[0]}: {e}"
-    games = installed_games()
-    hit = next((n for n in games if query in n), None)
-    if not hit:
-        close = difflib.get_close_matches(query, games.keys(), n=1, cutoff=0.5)
-        hit = close[0] if close else None
+    games = {g["name"].lower(): (g["start"], g["store"]) for g in jarvis_games.games() if g["start"]}
+    games.update({n: (f"steam://rungameid/{appid}", "Steam") for n, appid in installed_games().items()})
+    hit = _best(query, games)
     if hit:
-        open_target(f"steam://rungameid/{games[hit]}")
-        return f"Launching {hit.title()} through Steam."
-    return (f"I don't know {query}. Add it to the APPS list in jarvis.py, "
-            f"or check the game is installed in Steam.")
+        try:
+            open_target(games[hit][0])
+        except OSError as e:
+            return f"I couldn't start {hit.title()}: {e}"
+        return f"Launching {hit.title()} through {games[hit][1]}."
+    return f"I don't know {query}. Check that the game is installed, or add the app to the APPS list in jarvis.py."
 
 
 def list_games():
-    games = sorted(installed_games())
+    games = [(n.title(), "Steam") for n in installed_games()] + [(g["name"], g["store"]) for g in jarvis_games.games()]
     if not games:
-        return "I couldn't find any installed Steam games."
-    return "Installed Steam games:\n  - " + "\n  - ".join(g.title() for g in games)
+        return "I couldn't find any installed games."
+    return "Installed games:\n  - " + "\n  - ".join(f"{n} ({store})" for n, store in sorted(games, key=lambda g: g[0].lower()))
 
 
 def installed_game_dirs():
@@ -707,57 +713,131 @@ def _proc_name(key):
 
 _CLOSE_PS = r"""
 $ErrorActionPreference = 'SilentlyContinue'
-if ($env:JARVIS_DIR) {
-  $f = { Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($env:JARVIS_DIR, [StringComparison]::OrdinalIgnoreCase) } }
-} else {
-  $f = { Get-Process -Name $env:JARVIS_PROC }
-}
-$ps = @(& $f)
-if ($ps.Count -eq 0) { 'none'; exit }
-if ($env:JARVIS_FORCE -eq '1') { $ps | Stop-Process -Force } else { $ps | ForEach-Object { [void]$_.CloseMainWindow() } }
-Start-Sleep -Seconds 2
-$left = @(& $f).Count
-"done $($ps.Count) $left"
+$env:JARVIS_PIDS -split ',' | ForEach-Object { [void](Get-Process -Id $_).CloseMainWindow() }
 """
 
 
-def close_app(query, force=False):
-    """Closes one of your listed apps or an installed Steam game. Only those, never random programs."""
-    if OS != "Windows":
-        return "Closing apps is only set up for Windows."
+def closable(query):
+    """What "close <query>" means: one of your listed apps or an installed game, never a random program. None if unknown."""
     q = query.lower().strip()
-    env = {**os.environ, "JARVIS_FORCE": "1" if force else "0", "JARVIS_PROC": "", "JARVIS_DIR": ""}
     match = difflib.get_close_matches(q, APPS.keys(), n=1, cutoff=0.7)
     if match:
-        label = match[0].title()
-        env["JARVIS_PROC"] = _proc_name(match[0])
-    else:
-        dirs = installed_game_dirs()
-        hit = next((n for n in dirs if q in n), None)
-        if not hit:
-            close = difflib.get_close_matches(q, dirs.keys(), n=1, cutoff=0.5)
-            hit = close[0] if close else None
-        if not hit:
-            return (f"I only close apps in my list and your installed Steam games, "
-                    f"and I don't know {query}.")
-        label = hit.title()
-        env["JARVIS_DIR"] = str(dirs[hit]) + os.sep
+        return {"label": match[0].title(), "folders": [], "programs": {_proc_name(match[0]).lower() + ".exe"}}
+    known = {n: {"folders": [jarvis_games.flat(d)], "programs": set()} for n, d in installed_game_dirs().items()}
+    known = {**{g["name"].lower(): g for g in jarvis_games.games()}, **known}
+    hit = _best(q, known)
+    return {**known[hit], "label": known[hit].get("name") or hit.title()} if hit else None
+
+
+def _best(q, names):
+    if not q:
+        return None
+    return next((n for n in names if q in n), None) or next(iter(difflib.get_close_matches(q, names, n=1, cutoff=0.5)), None)
+
+
+def running(target):
+    """The running programs of an app or game."""
+    found = []
+    for p in psutil.process_iter(["name", "exe"]) if psutil else ():
+        name, path = p.info.get("name") or "", p.info.get("exe") or ""
+        if p.pid == os.getpid() or not name:
+            continue
+        if jarvis_games.belongs(target, name, path) if target["folders"] else name.lower() in target["programs"]:
+            found.append(p)
+    return found
+
+
+def close_now(target, force=False):
+    """Close it. Only called after a yes."""
+    label, programs = target["label"], running(target)
+    if not programs:
+        return f"{label} isn't running."
     try:
-        res = subprocess.run(["powershell", "-NoProfile", "-Command", _CLOSE_PS], env=env,
-                             capture_output=True, text=True, timeout=30, creationflags=0x08000000)
-        lines = res.stdout.strip().splitlines()
-        last = lines[-1] if lines else ""
+        if force:
+            for p in programs:
+                try:
+                    p.kill()
+                except psutil.Error:
+                    pass  # gone already, or Windows protects it: counted below
+        else:
+            subprocess.run(["powershell", "-NoProfile", "-Command", _CLOSE_PS], capture_output=True, timeout=30,
+                           env={**os.environ, "JARVIS_PIDS": ",".join(str(p.pid) for p in programs)},
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        left = psutil.wait_procs(programs, timeout=4)[1]
     except Exception as e:
         return f"I couldn't close {label}: {e}"
-    if last == "none":
-        return f"{label} doesn't seem to be running."
-    m = re.match(r"done (\d+) (\d+)", last)
-    if m and m.group(2) == "0":
+    if not left:
         return f"{label} is closed."
-    if m:
-        return (f"I asked {label} to close, but it's still running. "
-                f"Say force close {label.lower()} to end it.")
-    return f"I couldn't tell whether {label} closed."
+    if force:
+        return f"Windows wouldn't let me close {label}. Close it yourself, or in Task Manager."
+    return f"I asked {label} to close, but it's still running. Say force close {label.lower()} to end it."
+
+
+CLOSE = re.compile(r"(force close|force quit|force kill|kill|close|quit|exit|shut down)\s+(?:the\s+|my\s+)?(.+)")
+
+
+FORCE = ("force close", "force quit", "force kill", "kill")
+
+
+def close_app(query, force=False):
+    """Find it, then ask. Nothing closes without a yes."""
+    if OS != "Windows":
+        return "Closing apps is only set up for Windows."
+    target = closable(query)
+    if not target:
+        return f"I only close apps in my list and your installed games, and I don't know {query}."
+    if not running(target):
+        return f"{target['label']} isn't running."
+    if force:
+        return ask_first(f"Force close {target['label']}? Anything you haven't saved will be lost.",
+                         lambda: close_now(target, True), target["label"])
+    return ask_first(f"Close {target['label']}?", lambda: close_now(target), target["label"])
+
+
+# ------------------------------------------------------------------ ASKING FIRST
+CONFIRM_SECONDS = 60
+_QUESTION = {"now": None, "number": 0}
+_QUESTION_LOCK = threading.Lock()
+YES = re.compile(r"(?:(?:yes|yeah|yep|yup|sure|ok|okay|confirm|go ahead|do it|(?:force )?(?:close|kill) (?:it|them)|i'm sure)"
+                 r"(?: please| jarvis| sir)*\s*)+")
+NO = re.compile(r"(?:(?:no|nope|nah|cancel|stop|don't|do not|leave (?:it|them)|never ?mind|not now|wait)"
+                r"(?: please| thanks| thank you| jarvis| close (?:it|them)| do (?:it|that)| open)*\s*)+")
+
+
+def ask_first(question, action, what):
+    """Remember what to do after a yes. Returns the question to say."""
+    with _QUESTION_LOCK:
+        _QUESTION["number"] += 1
+        _QUESTION["now"] = {"id": _QUESTION["number"], "text": question, "action": action, "what": what,
+                            "until": time.monotonic() + CONFIRM_SECONDS}
+    return question + " Say yes or no."
+
+
+def question():
+    """The question waiting for a yes or no, or None. It expires by itself."""
+    with _QUESTION_LOCK:
+        now = _QUESTION["now"]
+        if now and time.monotonic() > now["until"]:
+            now = _QUESTION["now"] = None
+        return now
+
+
+def answer_question(c):
+    """The reply to a yes or no. Anything else drops the question, so a later yes can't close something by surprise."""
+    asked = question()
+    if not asked:
+        return None
+    with _QUESTION_LOCK:
+        if _QUESTION["now"] is not asked:
+            return None
+        _QUESTION["now"] = None
+    plain = re.sub(r"[^a-z' ]+", " ", c.replace("\u2019", "'"))
+    plain = re.sub(r"\s+", " ", plain).strip()
+    if YES.fullmatch(plain):
+        return asked["action"]()
+    if NO.fullmatch(plain):
+        return f"Okay, I'll leave {asked['what']} open."
+    return None
 
 
 # ------------------------------------------------------------------ BRAIN
@@ -782,6 +862,9 @@ def handle(cmd):
     """Returns (display, spoken), or None to quit."""
     c = cmd.lower().strip()
     c = re.sub(r"^(hey |ok )?jarvis[,.]?\s*", "", c)
+    answer = answer_question(c)
+    if answer is not None:
+        return answer, answer
     for part in (jarvis_coach, jarvis_sessions, jarvis_vision):
         answer = part.handle(c, cmd)
         if answer is not None:
@@ -837,12 +920,12 @@ def handle(cmd):
         HISTORY.clear()
         r = "Conversation cleared."
         return r, r
-    m = re.match(r"(force close|force quit|force kill|kill|close|quit|exit|shut down)\s+(.+)", c)
+    m = CLOSE.match(c)
     if m:
-        target = re.sub(r"^(the|my)\s+", "", m.group(2)).strip()
+        target = m.group(2).strip()
         if target in ("jarvis", "yourself", "you", "this app", "this"):
             return None
-        r = close_app(target, force=m.group(1) in ("force close", "force quit", "force kill", "kill"))
+        r = close_app(target, force=m.group(1) in FORCE)
         return r, r
     m = re.match(r"(open|launch|start|play|run)\s+(.+)", c)
     if m:

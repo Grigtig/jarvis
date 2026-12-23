@@ -1,10 +1,10 @@
-J.A.R.V.I.S 7.0 - AN INSTALLED APP THAT UPDATES ITSELF
-======================================================
+J.A.R.V.I.S 7.1 - ASKS FIRST, AND KNOWS YOUR EPIC AND XBOX GAMES
+================================================================
 
 INSTALL
 -------
 1. Close any older JARVIS (Exit in its tray icon).
-2. Run JARVIS-Setup-7.0.exe from
+2. Run JARVIS-Setup-7.1.exe from
    https://github.com/Grigtig/jarvis-downloads/releases/latest
    If Windows says "Windows protected your PC", press More info, then Run anyway.
    It says that about any new program without a paid signing certificate.
@@ -27,7 +27,16 @@ What happened is written to %LOCALAPPDATA%\JARVIS\updates\update.log.
 UNINSTALL: Windows Settings, Apps, JARVIS. Settings and memories stay in
 %APPDATA%\JARVIS; delete that folder too if you don't want them.
 
-ALSO NEW IN 7.0
+NEW IN 7.1
+- Closing asks first. "Close Discord" and "force close Elden Ring" get a yes or
+  no question. Answer aloud, type it, or press Yes or No. Anything else, or a
+  minute without an answer, leaves the app open. A phone can't answer it.
+- A routine that closes apps asks once, before it starts.
+- Epic Games and Xbox app games are recognised while you play, listed in "my
+  games", and started with "play <game>". JARVIS reads the lists that the two
+  launchers keep on this PC. No login is needed.
+
+NEW IN 7.0
 - The FPS permission is a button: Settings, Gaming, Allow FPS.
 - Opening JARVIS twice shows the one that is already running.
 
@@ -221,6 +230,10 @@ plugins                  Show the plugin folder
 plugin hello             Sample plugin command (after installing sample)
 game coach <question>    Game-aware advice using the configured AI
 offline mode on/off      Block/allow the Groq backup
+close <app or game>      Asks first, then closes it
+force close <app>        Asks first, then ends it without saving
+play <game>              Start a Steam, Epic Games or Xbox game
+my games                 List them
 open epic games          Launch Epic Games
 open xbox app            Launch Xbox app (if installed)
 open roblox              Launch Roblox URI

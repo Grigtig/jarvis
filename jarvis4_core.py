@@ -104,21 +104,11 @@ def metrics():
     return out
 
 
-GAME_PROCESSES = {
-    "Minecraft": ("javaw.exe", "Minecraft.exe"), "Roblox": ("RobloxPlayerBeta.exe",),
-    "F1": ("F1_25.exe", "F1_24.exe", "F1_23.exe"), "Fortnite": ("FortniteClient-Win64-Shipping.exe",),
-    "Counter-Strike 2": ("cs2.exe",), "Valorant": ("VALORANT-Win64-Shipping.exe",),
-    "GTA V": ("GTA5.exe",), "Apex Legends": ("r5apex.exe",), "Rocket League": ("RocketLeague.exe",),
-    "Overwatch 2": ("Overwatch.exe",), "League of Legends": ("League of Legends.exe",),
-}
-
 def current_game():
     try:
-        import psutil
-        names = {p.info.get("name", "").lower() for p in psutil.process_iter(["name"])}
-        for title, exes in GAME_PROCESSES.items():
-            if any(x.lower() in names for x in exes):
-                return title
+        game = JARVIS.jarvis_v3.detect_game(JARVIS)
+        if game:
+            return game["name"]
     except Exception:
         pass
     return "No recognised game detected"

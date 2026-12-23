@@ -63,12 +63,15 @@ jobs:
         run: |
           mkdir setups | Out-Null
           copy dist\JARVIS-Setup-*.exe setups\
+          # the version people have now, so the test is the update they will get
+          Invoke-WebRequest https://github.com/Grigtig/jarvis-downloads/releases/download/v7.0/JARVIS-Setup-7.0.exe -OutFile setups\JARVIS-Setup-7.0.exe
           Copy-Item -Recurse dist\JARVIS test-app
-          foreach ($v in "7.0.1", "7.0.2", "7.0.3") {
+          $new = (Get-Content dist\JARVIS\_internal\version.txt).Trim()
+          foreach ($v in "$new.2", "$new.3") {
             Set-Content -NoNewline -Path test-app\_internal\version.txt -Value $v
             if ((Get-Content test-app\_internal\version.txt) -ne $v) { throw "The test version is not $v" }
-            if ($v -eq "7.0.2") { Copy-Item test-app\Jarvis.exe good.exe; Set-Content test-app\Jarvis.exe "damaged" }
-            if ($v -eq "7.0.3") { Copy-Item good.exe test-app\Jarvis.exe; Remove-Item test-app\_internal\ui\index.html }
+            if ($v -eq "$new.2") { Copy-Item test-app\Jarvis.exe good.exe; Set-Content test-app\Jarvis.exe "damaged" }
+            if ($v -eq "$new.3") { Copy-Item good.exe test-app\Jarvis.exe; Remove-Item test-app\_internal\ui\index.html }
             & $env:ISCC /Qp /DQuick /DAppVersion=$v "/DAppFiles=..\test-app" /O$PWD\setups installer\setup.iss
             if ($LASTEXITCODE) { exit 1 }
           }

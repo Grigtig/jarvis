@@ -176,6 +176,14 @@ async function send(text) {
   return ok;
 }
 
+function showQuestion({ id, text }) {
+  $("question").hidden = id == null;
+  $("question-text").textContent = text;
+  $("answer-yes").onclick = () => api.answer(id, true);
+  $("answer-no").onclick = () => api.answer(id, false);
+  if (id != null) $("log").scrollTop = $("log").scrollHeight;
+}
+
 // ---------------------------------------------------------------- switches and settings
 function showSwitch(name, on) {
   for (const b of document.querySelectorAll(`[data-switch=${name}]`)) b.setAttribute(b.classList.contains("switch") ? "aria-checked" : "aria-pressed", on);
@@ -403,6 +411,7 @@ function buildMenus() {
 // ---------------------------------------------------------------- what JARVIS sends
 const HANDLERS = {
   line: addLine,
+  question: showQuestion,
   card({ key, text }) { cards[key] = text; if (key === feed) showFeed(); },
   activity({ name }) {
     if (name === "listening") orb.wake = 0;
