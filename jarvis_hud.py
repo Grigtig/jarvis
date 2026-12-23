@@ -206,6 +206,9 @@ class Hud(Engine):
         self.window.destroy()
 
     # ---------------------------------------------------------------- what the page asks for
+    def show_warning_settings(self, state):
+        self.feed.put("warnings", state=state)
+
     def public_metrics(self):
         m = self.metrics_snapshot
         keys = ("cpu", "ram", "gpu", "gpu_name", "gpu_temp", "gpu_mem_used", "gpu_mem_total", "game", "modpack", "apps", "fps", "fps_note")
@@ -220,6 +223,7 @@ class Hud(Engine):
                              "startup": jarvis_v3.startup_enabled(jarvis), "offline": j4.is_offline_mode(),
                              "coach": COACH.on, "session_spoken": self.session_spoken, "remote": REMOTE.server is not None},
                 "look_hotkey": self.look_hotkey, "coach_state": COACH.state, "update": self.updates.public(), "remote": self.remote_state(),
+                "warnings": self.warnings.state(),
                 "vision": jarvis.read_settings().get("vision_model") or jarvis_vision.DEFAULT_MODEL,
                 "steam": jarvis.STEAM_PROFILE, "weather": d.get("weather_location", ""),
                 "voice": {"microphone": jarvis.MICROPHONE, "level": float(d.get("wake_sensitivity", 0.55)),
@@ -262,6 +266,7 @@ class Api:
         self._started.set()
         return self._hud.state()
 
+    def warning(self, kind, value): return self._hud.call(self._hud.warnings.configure, kind, value)
     def state(self): return self._hud.call(self._hud.state)
     def events(self): return self._hud.feed.take()
     def send(self, text): return self._hud.call(self._hud.ask, str(text))

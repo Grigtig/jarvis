@@ -386,7 +386,21 @@ function showVision() {
   $("vision-download").disabled = !missing || job.running;
   $("vision-note").textContent = ai.installed == null ? ai.problem || "" : missing ? `Not downloaded yet. ${ai.suggested[now] || ""}` : "Ready.";
 }
+function showWarnings() {
+  $("warning-heat").setAttribute("aria-checked", state.warnings.heat);
+  $("warning-fps").setAttribute("aria-checked", state.warnings.fps);
+  $("warning-limit").value = state.warnings.limit;
+}
 function buildGaming() {
+  for (const kind of ["heat", "fps"]) document.getElementById(`warning-${kind}`).onclick = async () => {
+    state.warnings = await api.warning(kind, !state.warnings[kind]); showWarnings();
+  };
+  $("warning-save").onclick = async () => {
+    const value = Number($("warning-limit").value);
+    if (!Number.isInteger(value) || value < 60 || value > 89) { $("warning-problem").textContent = "Choose a whole number from 60 to 89."; return; }
+    state.warnings = await api.warning("limit", value); showWarnings(); $("warning-problem").textContent = "Saved.";
+  };
+  showWarnings();
   $("look-change").onclick = () => { $("look-help").textContent = "Press the key you want, then let go."; api.change_hotkey(true); };
   $("vision-model").onchange = async () => { state.vision = $("vision-model").value; await api.save_vision(state.vision); showVision(); };
   $("vision-download").onclick = async () => { $("vision-progress").textContent = await api.download($("vision-model").value); pollDownload(); };
@@ -413,6 +427,7 @@ function buildMenus() {
 
 // ---------------------------------------------------------------- what JARVIS sends
 const HANDLERS = {
+  warnings(e) { state.warnings = e.state; showWarnings(); },
   line: addLine,
   question: showQuestion,
   card({ key, text }) { cards[key] = text; if (key === feed) showFeed(); },

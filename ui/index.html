@@ -107,6 +107,14 @@
     <button type="button" class="switch" data-switch="coach" role="switch"><span>Live Coach: watch my game and speak up</span><i></i></button>
     <p class="note" id="coach-note"></p>
     <button type="button" class="switch" data-switch="session_spoken" role="switch"><span>Read the report aloud when I quit a game</span><i></i></button>
+    <label>Live warnings</label>
+    <button type="button" class="switch" id="warning-heat" role="switch" aria-checked="true"><span>Warn when my graphics card stays hot</span><i></i></button>
+    <button type="button" class="switch" id="warning-fps" role="switch" aria-checked="true"><span>Warn when my frame rate drops sharply</span><i></i></button>
+    <label for="warning-limit">Heat warning at (degrees Celsius)</label>
+    <input id="warning-limit" type="number" min="60" max="89" step="1" value="82">
+    <div class="row"><button type="button" id="warning-save">Save heat limit</button><span class="problem" id="warning-problem"></span></div>
+    <p class="note">Only while a game is running. Heat must last 20 seconds. Frame rate warnings wait through the first minute and ignore likely menus and changed frame limits. Mute keeps warnings silent.</p>
+    <p class="note">82 degrees leaves room below NVIDIA's published 90-degree maximum for the RTX 4060 Ti. Warnings never change anything on your PC.</p>
     <label>Frame rate</label>
     <div class="row"><button type="button" id="fps-allow">Allow FPS</button></div>
     <p class="note">Only needed if the FPS panel asks for permission. Windows asks you to confirm, then restart your PC.</p>
