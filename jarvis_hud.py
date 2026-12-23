@@ -82,6 +82,7 @@ class Hud(Engine):
         self.accent = settings.get("accent") if settings.get("accent") in ACCENTS else "cyan"
         self.timers, self.order = [], itertools.count()
         self.activity, self.last_level = "idle", None
+        self.asked = None  # the question the Yes and No buttons are showing
         self.minimized = False
         self.closing = False  # True once JARVIS is really exiting, not just hiding
         self.overlay = OverlayThread(ACCENTS[self.accent])
@@ -120,6 +121,11 @@ class Hud(Engine):
         if now != self.activity:
             self.activity = now
             self.feed.put("activity", name=now)
+        asked = jarvis.question()
+        ident = asked["id"] if asked else None
+        if ident != self.asked:
+            self.asked = ident
+            self.feed.put("question", id=ident, text=asked["text"] if asked else "")
         level = jarvis.LEVEL["mic" if self.listening else "voice"] if now in ("listening", "speaking") else None
         level = None if level is None else round(level, 2)
         if level != self.last_level:
@@ -202,7 +208,7 @@ class Hud(Engine):
     # ---------------------------------------------------------------- what the page asks for
     def public_metrics(self):
         m = self.metrics_snapshot
-        keys = ("cpu", "ram", "gpu", "gpu_name", "gpu_temp", "gpu_mem_used", "gpu_mem_total", "game", "fps", "fps_note")
+        keys = ("cpu", "ram", "gpu", "gpu_name", "gpu_temp", "gpu_mem_used", "gpu_mem_total", "game", "modpack", "apps", "fps", "fps_note")
         return {k: m.get(k) for k in keys}
 
     def state(self):
@@ -260,6 +266,7 @@ class Api:
     def events(self): return self._hud.feed.take()
     def send(self, text): return self._hud.call(self._hud.ask, str(text))
     def mic(self): self._hud.call(self._hud.toggle_mic)
+    def answer(self, ident, yes): return self._hud.call(self._hud.answer, int(ident), bool(yes))
     def switch(self, name, on): return self._hud.call(self._hud.switch, name, bool(on))
     def accent(self, name): self._hud.call(self._hud.set_accent, name)
     def refresh(self, key): self._hud.call(self._hud.refresh, key)

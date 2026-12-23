@@ -23,8 +23,8 @@ if os.name == 'nt':  # what Windows shows under Properties, Details
 datas = [(os.path.join(here, folder), folder) for folder in ('models', 'ui', 'tools')]
 datas += [(os.path.join(here, 'version.txt'), '.')]
 binaries = []
-hiddenimports = ['keyboard', 'PIL', 'pyaudio', 'winreg', 'clr', 'jarvis4_core', 'jarvis_ai', 'jarvis_coach', 'jarvis_engine',
-                 'jarvis_extras', 'jarvis_hud', 'jarvis_overlay', 'jarvis_remote', 'jarvis_sessions', 'jarvis_single',
+hiddenimports = ['keyboard', 'PIL', 'pyaudio', 'winreg', 'clr', 'jarvis4_core', 'jarvis_ai', 'jarvis_apps', 'jarvis_coach', 'jarvis_engine',
+                 'jarvis_extras', 'jarvis_games', 'jarvis_hud', 'jarvis_overlay', 'jarvis_remote', 'jarvis_sessions', 'jarvis_single',
                  'jarvis_update', 'jarvis_vision', 'paho.mqtt.publish']
 missing = []
 for package in ['edge_tts', 'speech_recognition', 'pygame', 'pystray', 'sounddevice', 'openwakeword', 'onnxruntime',

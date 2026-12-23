@@ -68,6 +68,7 @@ class Engine:
         self.tray_icon = None
         self.wake_listener = None
         self.recording = threading.Event()  # set while a command is being recorded
+        self.waiting_answer = None          # a Yes or No pressed while busy: answer when free
         self.listen_pending = False         # asked to listen while busy: listen when free
         self.last_hotkey = 0.0
         self.last_wake_message = ""
@@ -224,6 +225,24 @@ class Engine:
         if overlay:
             self.q.put(("ov", "answer", res[0]))
         jarvis.say(*res)
+        asked = jarvis.question()
+        if overlay and asked and not self.voice_chat_enabled:  # asked by voice, so answered by voice
+            self.q.put(("answer_next", asked["id"]))
+
+    def answer(self, ident, yes):
+        """The Yes or No button of one question. An old button does nothing."""
+        asked = jarvis.question()
+        if not asked or asked["id"] != ident:
+            return False
+        if self.busy:  # still saying the question, or listening for the answer
+            self.waiting_answer = (ident, yes)
+            self.listen_pending = False
+            jarvis.STOP_SPEAKING.set()
+            if self.recording.is_set():
+                jarvis.CANCEL.set()
+        else:
+            self.ask("Yes" if yes else "No")
+        return True
 
     def toggle_mic(self):
         """Hotkey / Speak button: start listening, or cancel if already listening."""
@@ -620,7 +639,10 @@ class Engine:
             self.busy = self.thinking = False
             self.show_busy()
             self.fade_overlay()
-            if self.listen_pending:
+            waiting, self.waiting_answer = self.waiting_answer, None
+            if waiting and self.answer(*waiting):
+                pass
+            elif self.listen_pending:
                 self.mic()
             elif self.waiting_report:
                 report, self.waiting_report = self.waiting_report, None
@@ -667,5 +689,11 @@ class Engine:
         elif kind == "voice_chat_next":
             if self.voice_chat_enabled:
                 self.after(350, self.mic)
+        elif kind == "answer_next":
+            def listen():
+                asked = jarvis.question()
+                if asked and asked["id"] == args[0] and not self.busy:
+                    self.mic(max_wait=8)
+            self.after(350, listen)
         elif kind == "call":
             args[0]()

@@ -109,6 +109,9 @@ function buildStats() {
 function showMetrics(m) {
   metrics = m;
   $("game").textContent = m.game || "No game running";
+  $("game").title = m.modpack ? `Modpack: ${m.modpack}` : "";
+  $("apps").hidden = !m.apps?.length;
+  $("apps").textContent = m.apps?.length ? `Also running: ${m.apps.join(", ")}` : "";
   $("fps").textContent = m.fps ?? "--";
   $("fps-note").textContent = m.fps == null ? m.fps_note || "" : "";
   for (const [key, , read] of GAUGES) {
@@ -174,6 +177,14 @@ async function send(text) {
   const ok = await api.send(text);
   if (!ok) tell("One moment, he's still busy.");
   return ok;
+}
+
+function showQuestion({ id, text }) {
+  $("question").hidden = id == null;
+  $("question-text").textContent = text;
+  $("answer-yes").onclick = () => api.answer(id, true);
+  $("answer-no").onclick = () => api.answer(id, false);
+  if (id != null) $("log").scrollTop = $("log").scrollHeight;
 }
 
 // ---------------------------------------------------------------- switches and settings
@@ -403,6 +414,7 @@ function buildMenus() {
 // ---------------------------------------------------------------- what JARVIS sends
 const HANDLERS = {
   line: addLine,
+  question: showQuestion,
   card({ key, text }) { cards[key] = text; if (key === feed) showFeed(); },
   activity({ name }) {
     if (name === "listening") orb.wake = 0;

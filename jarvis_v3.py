@@ -22,6 +22,9 @@ import wave
 from collections import deque
 from pathlib import Path
 
+import jarvis_apps
+import jarvis_games
+
 try:
     import psutil
 except Exception:  # optional until installed by the Windows installer
@@ -50,6 +53,13 @@ KNOWN_GAME_PROCESSES = {
     "cs2.exe": "Counter-Strike 2",
     "valorant-win64-shipping.exe": "Valorant",
     "rocketleague.exe": "Rocket League",
+    "f1_24.exe": "F1 24",
+    "f1_23.exe": "F1 23",
+    "gta5.exe": "GTA V",
+    "r5apex.exe": "Apex Legends",
+    "r5apex_dx12.exe": "Apex Legends",
+    "overwatch.exe": "Overwatch 2",
+    "league of legends.exe": "League of Legends",
 }
 
 GAME_HINTS = {
@@ -91,7 +101,7 @@ def installed_steam_games(jv):
 
 
 def detect_game(jv=None):
-    """Return the best-effort foreground game process, preferring Steam installs."""
+    """The running game: a known one, or one installed by Steam, Epic Games or the Xbox app."""
     if psutil is None:
         return None
     candidates = []
@@ -110,16 +120,19 @@ def detect_game(jv=None):
             exe = proc.info.get("exe") or ""
             if not name or name.lower() in ignored or name.lower().endswith(("crashhandler.exe", "launcher.exe")):
                 continue
+            if jarvis_apps.app_of(name, exe):
+                continue  # Steam also installs OBS, and that isn't a game
             low = exe.lower()
             matching_root = next((root for root in steam_roots if root in low), None)
-            mapped_name = KNOWN_GAME_PROCESSES.get(name.lower())
+            mapped_name, pack = KNOWN_GAME_PROCESSES.get(name.lower()), None
             if name.lower() == "javaw.exe":
                 try:
                     if "minecraft" in " ".join(proc.cmdline()).lower():
-                        mapped_name = "Minecraft"
+                        mapped_name, pack = "Minecraft", jarvis_apps.modpack_of(proc)
                 except Exception:
                     pass
-            if matching_root or mapped_name:
+            store_name = None if matching_root or mapped_name else jarvis_games.game_of(name, exe)
+            if matching_root or mapped_name or store_name:
                 if matching_root:
                     try:
                         rel = Path(exe).relative_to(Path(matching_root))
@@ -128,10 +141,10 @@ def detect_game(jv=None):
                         folder_name = Path(exe).parent.parent.name or Path(name).stem
                     display_name = next((g["name"] for g in games if g["name"].casefold() == folder_name.casefold()), folder_name)
                 else:
-                    display_name = mapped_name
+                    display_name = mapped_name or store_name
                 priority = 2 if mapped_name else 1
                 candidates.append((priority, proc.info.get("memory_info").rss if proc.info.get("memory_info") else 0,
-                                   {"name": display_name, "exe": name, "path": exe}))
+                                   {"name": display_name, "exe": name, "path": exe, "pack": pack}))
         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, OSError):
             continue
     if not candidates:
@@ -288,6 +301,11 @@ def metrics_snapshot(jv=None):
     game = detect_game(jv)
     out["game"] = game["name"] if game else None
     out["game_exe"] = game["exe"] if game else None
+    out["modpack"] = game.get("pack") if game else None
+    try:
+        out["apps"] = jarvis_apps.running()
+    except Exception:
+        out["apps"] = []
     if game:
         _start_presentmon(game["exe"], jv)
         frames = _FRAMES
@@ -347,7 +365,11 @@ def dashboard_text():
     if m.get("game"):
         parts.append(f"Game: {m['game']} ({m.get('game_exe') or 'running'})")
     else:
-        parts.append("Game: No Steam game detected")
+        parts.append("Game: No game detected")
+    if m.get("modpack"):
+        parts.append(f"Modpack: {m['modpack']}")
+    if m.get("apps"):
+        parts.append("Also running: " + ", ".join(m["apps"]))
     parts.append(f"CPU: {m['cpu']:.0f}%" if m.get("cpu") is not None else "CPU: unavailable")
     parts.append(f"RAM: {m['ram']:.0f}%" if m.get("ram") is not None else "RAM: unavailable")
     if m.get("gpu_name"):
@@ -362,10 +384,11 @@ def dashboard_text():
 
 
 def game_context(jv=None):
-    game = current_game()
+    game, now = current_game(), latest()
+    apps = f" Apps running: {', '.join(now['apps'])}." if now.get("apps") else ""
     if not game:
-        return "No Steam game is currently detected."
-    context = f"The user is currently running {game}."
+        return "No game is currently detected." + apps
+    context = f"The user is currently running {game}." + (f" Modpack: {now['modpack']}, from Modrinth." if now.get("modpack") else "") + apps
     for title, hint in GAME_HINTS.items():
         if title.lower() in game.lower():
             context += " " + hint
@@ -390,6 +413,9 @@ def ai_context(jv, text):
             games = installed_steam_games(jv)
             if games:
                 pieces.append("Installed Steam games: " + ", ".join(g["name"] for g in games[:45]))
+            others = jarvis_games.games()
+            if others:
+                pieces.append("Other installed games: " + ", ".join(f"{g['name']} ({g['store']})" for g in others[:45]))
         except Exception:
             pass
     return "\n".join(pieces)[:3500]
@@ -486,18 +512,38 @@ def handle_command(jv, command, original):
     run = re.match(r"(?:run|start|activate) (?:the )?(?:routine )?(.+)$", c)
     if run and run.group(1).strip() in routines:
         name = run.group(1).strip()
-        results = []
+        steps, open_now = [], []
         for step in routines[name]:
-            result = jv.handle(step)
-            results.append(result[0] if result else f"Skipped: {step}")
-        display = f"Routine {name}:\n" + "\n".join(results)
-        return display, f"Routine {name} complete."
+            close = jv.CLOSE.match(step.lower().strip())
+            target = jv.closable(close.group(2)) if close else None
+            force = bool(close) and close.group(1) in jv.FORCE
+            steps.append((step, target, force))
+            if target and target["label"] not in open_now and jv.running(target):
+                open_now.append(target["label"])
+
+        def go():
+            results = []
+            for step, target, force in steps:
+                if target and target["label"] not in open_now:  # not in the question, so not in the yes
+                    results.append(f"{target['label']} isn't running.")
+                    continue
+                result = (jv.close_now(target, force),) if target else jv.handle(step)
+                results.append(result[0] if result else f"Skipped: {step}")
+            return f"Routine {name}:\n" + "\n".join(results)
+        if open_now:  # one question for the whole routine
+            apps = " and ".join(filter(None, [", ".join(open_now[:-1]), open_now[-1]]))
+            lost = " Anything you haven't saved will be lost." if any(t and f for _, t, f in steps) else ""
+            r = jv.ask_first(f"{name.capitalize()} closes {apps}. Go ahead?{lost}", go, apps)
+            return r, r
+        return go(), f"Routine {name} complete."
 
     if re.search(r"\bwhat game am i playing\b", c):
         game = current_game()
         if game:
+            pack = latest().get("modpack")
+            game += f" with the {pack} modpack" if pack else ""
             return f"Detected game: {game}.", f"You're playing {game}."
-        return "No Steam game detected yet.", "I can't detect a Steam game right now."
+        return "No game detected yet.", "I can't detect a game right now."
     if re.search(r"\b(coach me|game coach|gaming tips|tips for this game|help me with this game)\b", c):
         game = current_game()
         supplied = re.search(r"(?:coach me|help me) (?:in|on|with) (.+)$", c)
