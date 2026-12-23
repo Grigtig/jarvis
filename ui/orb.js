@@ -472,7 +472,8 @@ void main() {
     /** Make the renderer, or return null if this browser can't run it. */
     static create(canvas, grains = 96e3) {
       const open = (c) => {
-        const gl = c.getContext("webgl2", { premultipliedAlpha: true, alpha: true, antialias: false });
+        const gl = c.getContext("webgl2", { premultipliedAlpha: true, alpha: true, antialias: false,
+          failIfMajorPerformanceCaveat: true }); // JARVIS: without a graphics card, 96,000 points would keep the whole CPU busy
         return gl && gl.getExtension("EXT_color_buffer_float") ? gl : null;
       };
       try {

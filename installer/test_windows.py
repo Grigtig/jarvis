@@ -14,7 +14,10 @@ import sys
 import threading
 import time
 import winreg
+from collections import defaultdict
 from pathlib import Path
+
+import psutil
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "installer")]
@@ -29,6 +32,7 @@ DATA = Path(os.environ["APPDATA"]) / "JARVIS"
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 FEED = SETUPS / "feed"
 results = []
+LIMIT = 14 * 60  # seconds for the whole test
 
 
 def check(what, ok, detail=""):
@@ -46,6 +50,46 @@ def wait(cond, seconds):
             pass
         time.sleep(0.5)
     return None
+
+
+def close_all():
+    for name in ("JarvisUpdater.exe", "Jarvis.exe"):
+        subprocess.run(["taskkill", "/IM", name, "/T", "/F"], capture_output=True)
+
+
+def finish():
+    """Never leaves JARVIS running: the next steps have to save the pictures and logs."""
+    close_all()
+    print(f"\n{sum(ok for _, ok in results)} of {len(results)} passed", flush=True)
+    os._exit(0 if results and all(ok for _, ok in results) else 1)
+
+
+def watch_pc():
+    """Prints what the PC is busy with, and stops the test before the PC gets stuck."""
+    began, before = time.monotonic(), {}
+    psutil.cpu_percent()
+    while True:
+        time.sleep(10)
+        now, cpu, memory, count, free = {}, defaultdict(float), defaultdict(int), defaultdict(int), psutil.virtual_memory().available
+        for p in psutil.process_iter(["pid", "name", "cpu_times", "memory_info"]):
+            i = p.info
+            if not i["cpu_times"] or not i["memory_info"] or not i["pid"]:
+                continue
+            now[i["pid"]] = i["cpu_times"].user + i["cpu_times"].system
+            cpu[i["name"]] += max(0, now[i["pid"]] - before.get(i["pid"], now[i["pid"]]))
+            memory[i["name"]] += i["memory_info"].rss
+            count[i["name"]] += 1
+        before = now
+        names = {*sorted(cpu, key=cpu.get)[-3:], *sorted(memory, key=memory.get)[-3:]}
+        spent = time.monotonic() - began
+        print(f"  {spent:.0f} s: CPU {psutil.cpu_percent():.0f}%, {free / 1e9:.1f} GB free; " + ", ".join(
+            f"{n} x{count[n]} {cpu[n]:.0f}s {memory[n] / 1e6:.0f}MB" for n in sorted(names)), flush=True)
+        if spent > LIMIT or free < 1e9:
+            check("The PC keeps up and the test finishes in time", False, f"{spent:.0f} s, {free / 1e9:.1f} GB free, {update_log()}")
+            try:
+                picture("stopped-early")
+            finally:
+                finish()
 
 
 def running():
@@ -190,7 +234,7 @@ def main():
         check(f"It says that {bad} didn't work", f"The update to {bad} didn't work" in said)
         check("Settings and memories survive going back", kept())
 
-    subprocess.run(["taskkill", "/IM", "Jarvis.exe", "/T", "/F"], capture_output=True)
+    close_all()
     time.sleep(3)
     code = subprocess.run([str(APP / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]).returncode
     check("Uninstalling removes the program", wait(lambda: not (APP / "Jarvis.exe").exists(), 60), f"code {code}")
@@ -198,10 +242,11 @@ def main():
     check("Uninstalling leaves settings and memories", kept())
 
 
+threading.Thread(target=watch_pc, daemon=True).start()
 try:
     main()
 except Exception as e:
-    picture("stopped")
     check("The test ran to the end", False, f"{type(e).__name__}: {e}")
-print(f"\n{sum(ok for _, ok in results)} of {len(results)} passed")
-sys.exit(0 if results and all(ok for _, ok in results) else 1)
+    picture("stopped")
+finally:
+    finish()

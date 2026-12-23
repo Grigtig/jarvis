@@ -11,9 +11,25 @@ concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: installer/requirements-windows.txt
+      - name: Install packages
+        run: python -m pip install --no-deps -r installer/requirements-windows.txt; if ($LASTEXITCODE) { exit 1 }; python -m pip install pytest
+      - name: Tests
+        run: python -m pytest tests -q
   build:
     runs-on: windows-latest
-    timeout-minutes: 50
+    timeout-minutes: 35
     defaults:
       run:
         shell: pwsh
@@ -27,11 +43,9 @@ jobs:
           cache: pip
           cache-dependency-path: installer/requirements-windows.txt
       - name: Install packages
-        run: python -m pip install --no-deps -r installer/requirements-windows.txt; if ($LASTEXITCODE) { exit 1 }; python -m pip install pytest playwright
+        run: python -m pip install --no-deps -r installer/requirements-windows.txt; if ($LASTEXITCODE) { exit 1 }; python -m pip install playwright
       - name: Every package loads
         run: python install_check.py
-      - name: Tests
-        run: python -m pytest tests -q
       - name: Build Jarvis.exe
         run: |
           python -m PyInstaller --noconfirm --clean Jarvis.spec
@@ -58,7 +72,7 @@ jobs:
             if ($LASTEXITCODE) { exit 1 }
           }
       - name: Install, open, update, go back and uninstall
-        timeout-minutes: 25
+        timeout-minutes: 16
         run: python installer/test_windows.py setups pictures
       - name: Keep the pictures and logs
         if: always()
