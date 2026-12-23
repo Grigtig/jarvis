@@ -106,6 +106,9 @@
     <p class="note" id="look-help"></p>
     <button type="button" class="switch" data-switch="coach" role="switch"><span>Live Coach: watch my game and speak up</span><i></i></button>
     <p class="note" id="coach-note"></p>
+    <label for="coach-mode">Coach mode</label>
+    <select id="coach-mode"><option value="general">General</option><option value="strategy">Strategy</option><option value="combat">Combat</option><option value="exploration">Exploration</option></select>
+    <p class="note">Changes Live Coach and “what should I do”. Choosing a mode does not turn Live Coach on.</p>
     <button type="button" class="switch" data-switch="session_spoken" role="switch"><span>Read the report aloud when I quit a game</span><i></i></button>
     <label>Live warnings</label>
     <button type="button" class="switch" id="warning-heat" role="switch" aria-checked="true"><span>Warn when my graphics card stays hot</span><i></i></button>
@@ -118,6 +121,24 @@
     <label>Frame rate</label>
     <div class="row"><button type="button" id="fps-allow">Allow FPS</button></div>
     <p class="note">Only needed if the FPS panel asks for permission. Windows asks you to confirm, then restart your PC.</p>
+  </section>
+
+  <section data-tab="Game setups">
+    <h2>Ready when your game starts</h2>
+    <p class="note">Volume and coach return when you quit, unless you change them yourself. Apps stay open.</p>
+    <label for="setup-game">Game</label>
+    <div class="row"><select id="setup-game"></select><button type="button" id="setup-refresh">Refresh games</button></div>
+    <p class="note" id="setup-empty"></p>
+    <label><input type="checkbox" id="setup-volume-on"> Set PC volume</label>
+    <div class="row"><input type="range" min="0" max="100" step="1" value="50" id="setup-volume" aria-label="PC volume"><output id="setup-volume-out">50%</output></div>
+    <label>Apps to open</label>
+    <div id="setup-apps" class="setup-apps"></div>
+    <p class="note">Open apps are left alone. Some apps may still come forward.</p>
+    <label for="setup-coach">Live Coach</label>
+    <select id="setup-coach"><option value="">Leave as is</option><option value="off">Off</option><option value="general">On · General</option><option value="strategy">On · Strategy</option><option value="combat">On · Combat</option><option value="exploration">On · Exploration</option></select>
+    <div class="row"><button type="button" id="setup-save">Save</button><button type="button" id="setup-remove">Remove</button><button type="button" id="setup-try">Try it now</button><button type="button" id="setup-undo">Undo try</button></div>
+    <p class="note" id="setup-note" role="status"></p>
+    <p class="note">Try it now uses your saved choices. Outside a game, use Undo try to put volume and coach back. A game already running when JARVIS opens is left alone.</p>
   </section>
 
   <section data-tab="Phone">

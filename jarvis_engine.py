@@ -12,11 +12,12 @@ import jarvis
 import jarvis4_core as j4
 import jarvis_ai
 import jarvis_sessions
+import jarvis_setups
 import jarvis_update
 import jarvis_v3
 import jarvis_vision
 import jarvis_warnings
-from jarvis_coach import COACH
+from jarvis_coach import COACH, MODES
 from jarvis_remote import REMOTE
 
 VERSION = jarvis_update.installed_version()
@@ -95,6 +96,9 @@ class Engine:
         COACH.say, COACH.busy, COACH.tell = self.coach_say, self.is_busy, print_line
         COACH.changed = lambda: self.q.put(("call", self.show_coach))
         jarvis_vision.ON_LOOK = lambda look: self.q.put(("call", lambda: (self.warnings.saw(look), self.show_look(look))))
+        COACH.set_mode(settings.get("coach_mode") if isinstance(settings.get("coach_mode"), str) and settings["coach_mode"] in MODES else "general")
+        self.setups = jarvis_setups.Manager(jarvis, tell=lambda text: self.q.put(("alert", text, True)))
+        jarvis_setups.MANAGER = self.setups
         REMOTE.ask = lambda text, run: self.call(self.ask, text, run)
         REMOTE.status = lambda: {"activity": self.doing()}
         REMOTE.changed = lambda: self.q.put(("call", self.show_remote))
@@ -600,7 +604,7 @@ class Engine:
         jarvis.STOP_SPEAKING.set()
         jarvis.CANCEL.set()
         self.tracker.on_end = lambda session: None
-        for stop in (lambda: COACH.set(False), self.tracker.finish, lambda: self.wake_listener and self.wake_listener.stop(), jarvis_v3.stop_monitor,
+        for stop in (self.setups.close, lambda: COACH.set(False), self.tracker.finish, lambda: self.wake_listener and self.wake_listener.stop(), jarvis_v3.stop_monitor,
                      j4.stop_smart_monitor, REMOTE.stop, lambda: self.tray_icon and self.tray_icon.stop()):
             try:
                 stop()
@@ -667,6 +671,7 @@ class Engine:
             self.show_metrics(args[0])
             self.tracker.feed(args[0])
             self.warnings.deliver(self, args[0])
+            self.setups.feed(args[0])
         elif kind == "warning_settings":
             self.show_warning_settings(args[0])
         elif kind == "session":

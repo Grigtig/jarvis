@@ -257,9 +257,10 @@ def handle(c, original):
     if not (ASK.search(c) or WHAT_NOW.search(c)):
         return None
     import jarvis_sessions
+    from jarvis_coach import mode_context
     print("(thinking...)")
     try:
-        result = look(original, context=jarvis_sessions.context())
+        result = look(original, context=jarvis_sessions.context() + " " + mode_context())
     except (CantSee, jarvis_ai.AIError) as e:
         jv.AI_FAILED.set()
         return str(e), str(e)

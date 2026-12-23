@@ -399,6 +399,7 @@ try:
 except Exception:
     jarvis_v3 = None
 import jarvis_coach
+import jarvis_setups
 import jarvis_sessions
 import jarvis_vision
 jarvis_vision.jv = sys.modules[__name__]
@@ -914,7 +915,7 @@ def handle(cmd):
     answer = answer_question(c)
     if answer is not None:
         return answer, answer
-    for part in (jarvis_coach, jarvis_sessions, jarvis_vision):
+    for part in (jarvis_setups, jarvis_coach, jarvis_sessions, jarvis_vision):
         answer = part.handle(c, cmd)
         if answer is not None:
             return answer
