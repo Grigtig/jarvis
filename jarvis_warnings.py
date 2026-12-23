@@ -166,9 +166,7 @@ class Warnings:
         return "Your frame rate has dropped sharply."
 
     def deliver(self, engine, snap):
-        import jarvis
         import jarvis_vision
-        from jarvis_coach import COACH
         try:
             foreground = bool(snap.get("game_exe")) and jarvis_vision.in_front(snap["game_exe"])
         except Exception:
@@ -176,13 +174,21 @@ class Warnings:
         text = self.feed(snap, foreground)
         if not text:
             return
-        # Never queue old speech: show now, speak only when the shared engine is free.
+        # Show it now. Speak once he is free, or drop the speech after 10 seconds because it is out of date.
         print("JARVIS: " + text)
         if engine.overlay_enabled:
             engine.show_overlay("answer", text)
             engine.after(8000, lambda: not engine.is_busy() and engine.fade_overlay())
-        if not engine.muted and not engine.is_busy() and not COACH.on and not engine.listen_pending and not jarvis.question():
+        self._speak(engine, text)
+
+    def _speak(self, engine, text, tries=5):
+        import jarvis
+        if engine.muted:
+            return
+        if not engine.is_busy() and not engine.listen_pending and not jarvis.question():
             engine.run(lambda: jarvis.speak(text))
+        elif tries:
+            engine.after(2000, lambda: self._speak(engine, text, tries - 1))
 
     def configure(self, kind, value):
         import jarvis

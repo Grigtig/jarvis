@@ -202,7 +202,7 @@ def test_voice_settings_temperature_and_persistence():
 
 @pytest.mark.parametrize("warning", ["heat", "fps"])
 @pytest.mark.parametrize("muted,busy,coach,speaks", [(False, False, False, True), (True, False, False, False),
-                                                        (False, True, False, False), (False, False, True, False)])
+                                                        (False, True, False, False), (False, False, True, True)])
 def test_real_snapshot_dispatch_to_overlay_and_speech(monkeypatch, muted, busy, coach, speaks, warning):
     r = Replay().warm() if warning == "fps" else Replay()
     events = []
@@ -226,6 +226,26 @@ def test_real_snapshot_dispatch_to_overlay_and_speech(monkeypatch, muted, busy, 
     assert len([x for x in events if x[0] == "overlay"]) == 1
     assert bool([x for x in events if x[0] == "speech"]) is speaks
     assert e.metrics_snapshot["gpu_temp" if warning == "heat" else "fps"] == (85 if warning == "heat" else 67)
+
+
+@pytest.mark.parametrize("free_after,speaks", [(3, True), (99, False)])
+def test_speech_waits_briefly_while_he_is_talking(monkeypatch, free_after, speaks):
+    spoken, later, checks = [], [], []
+    def busy():
+        checks.append(1)
+        return len(checks) <= free_after
+    e = types.SimpleNamespace(muted=False, listen_pending=False, is_busy=busy, run=lambda fn: fn(),
+                              after=lambda ms, fn: later.append((ms, fn)))
+    monkeypatch.setattr(jarvis, "speak", spoken.append)
+    monkeypatch.setattr(jarvis, "question", lambda: None)
+    Warnings()._speak(e, "hot")
+    waited = 0
+    while later:
+        ms, fn = later.pop()
+        waited += ms
+        fn()
+    assert spoken == (["hot"] if speaks else [])
+    assert waited <= 10000
 
 
 def test_page_api_settings():
