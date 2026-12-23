@@ -388,7 +388,7 @@ class Pilot:
                             x, y = target.point
                             question = f"{action.replace('-', ' ').capitalize()} {description}?"
                             if target.picture:
-                                question = f"I found a possible match for "{description}" near screen position {x}, {y}. {question}"
+                                question = f'I found a possible match for "{description}" near screen position {x}, {y}. {question}'
                             remaining = plan[index:]
                             def confirmed(w=window, t=target, a=action, rest=remaining):
                                 if not LOCAL_INPUT.get():
