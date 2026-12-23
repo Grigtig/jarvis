@@ -22,6 +22,7 @@ import wave
 from collections import deque
 from pathlib import Path
 
+import jarvis_apps
 import jarvis_games
 
 try:
@@ -119,13 +120,15 @@ def detect_game(jv=None):
             exe = proc.info.get("exe") or ""
             if not name or name.lower() in ignored or name.lower().endswith(("crashhandler.exe", "launcher.exe")):
                 continue
+            if jarvis_apps.app_of(name, exe):
+                continue  # Steam also installs OBS, and that isn't a game
             low = exe.lower()
             matching_root = next((root for root in steam_roots if root in low), None)
-            mapped_name = KNOWN_GAME_PROCESSES.get(name.lower())
+            mapped_name, pack = KNOWN_GAME_PROCESSES.get(name.lower()), None
             if name.lower() == "javaw.exe":
                 try:
                     if "minecraft" in " ".join(proc.cmdline()).lower():
-                        mapped_name = "Minecraft"
+                        mapped_name, pack = "Minecraft", jarvis_apps.modpack_of(proc)
                 except Exception:
                     pass
             store_name = None if matching_root or mapped_name else jarvis_games.game_of(name, exe)
@@ -141,7 +144,7 @@ def detect_game(jv=None):
                     display_name = mapped_name or store_name
                 priority = 2 if mapped_name else 1
                 candidates.append((priority, proc.info.get("memory_info").rss if proc.info.get("memory_info") else 0,
-                                   {"name": display_name, "exe": name, "path": exe}))
+                                   {"name": display_name, "exe": name, "path": exe, "pack": pack}))
         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, OSError):
             continue
     if not candidates:
@@ -298,6 +301,11 @@ def metrics_snapshot(jv=None):
     game = detect_game(jv)
     out["game"] = game["name"] if game else None
     out["game_exe"] = game["exe"] if game else None
+    out["modpack"] = game.get("pack") if game else None
+    try:
+        out["apps"] = jarvis_apps.running()
+    except Exception:
+        out["apps"] = []
     if game:
         _start_presentmon(game["exe"], jv)
         frames = _FRAMES
@@ -358,6 +366,10 @@ def dashboard_text():
         parts.append(f"Game: {m['game']} ({m.get('game_exe') or 'running'})")
     else:
         parts.append("Game: No game detected")
+    if m.get("modpack"):
+        parts.append(f"Modpack: {m['modpack']}")
+    if m.get("apps"):
+        parts.append("Also running: " + ", ".join(m["apps"]))
     parts.append(f"CPU: {m['cpu']:.0f}%" if m.get("cpu") is not None else "CPU: unavailable")
     parts.append(f"RAM: {m['ram']:.0f}%" if m.get("ram") is not None else "RAM: unavailable")
     if m.get("gpu_name"):
@@ -372,10 +384,11 @@ def dashboard_text():
 
 
 def game_context(jv=None):
-    game = current_game()
+    game, now = current_game(), latest()
+    apps = f" Apps running: {', '.join(now['apps'])}." if now.get("apps") else ""
     if not game:
-        return "No game is currently detected."
-    context = f"The user is currently running {game}."
+        return "No game is currently detected." + apps
+    context = f"The user is currently running {game}." + (f" Modpack: {now['modpack']}, from Modrinth." if now.get("modpack") else "") + apps
     for title, hint in GAME_HINTS.items():
         if title.lower() in game.lower():
             context += " " + hint
@@ -527,6 +540,8 @@ def handle_command(jv, command, original):
     if re.search(r"\bwhat game am i playing\b", c):
         game = current_game()
         if game:
+            pack = latest().get("modpack")
+            game += f" with the {pack} modpack" if pack else ""
             return f"Detected game: {game}.", f"You're playing {game}."
         return "No game detected yet.", "I can't detect a game right now."
     if re.search(r"\b(coach me|game coach|gaming tips|tips for this game|help me with this game)\b", c):

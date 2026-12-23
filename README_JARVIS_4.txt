@@ -1,10 +1,10 @@
-J.A.R.V.I.S 7.1 - ASKS FIRST, AND KNOWS YOUR EPIC AND XBOX GAMES
+J.A.R.V.I.S 7.2 - KNOWS YOUR APPS AND MODPACKS
 ================================================================
 
 INSTALL
 -------
 1. Close any older JARVIS (Exit in its tray icon).
-2. Run JARVIS-Setup-7.1.exe from
+2. Run JARVIS-Setup-7.2.exe from
    https://github.com/Grigtig/jarvis-downloads/releases/latest
    If Windows says "Windows protected your PC", press More info, then Run anyway.
    It says that about any new program without a paid signing certificate.
@@ -26,6 +26,14 @@ What happened is written to %LOCALAPPDATA%\JARVIS\updates\update.log.
 
 UNINSTALL: Windows Settings, Apps, JARVIS. Settings and memories stay in
 %APPDATA%\JARVIS; delete that folder too if you don't want them.
+
+NEW IN 7.2
+- JARVIS knows Epic Games, the Xbox app, Spotify, Opera GX, Modrinth and OBS.
+  Say "open OBS", "close Spotify" or "is Opera GX running". The ones that are
+  running are shown under the game in the window.
+- Modrinth modpacks are listed in "my games". "Play <modpack>" starts one, and
+  he knows which one you are playing. This needs an up-to-date Modrinth app.
+- "Open Opera" means Opera GX.
 
 NEW IN 7.1
 - Closing asks first. "Close Discord" and "force close Elden Ring" get a yes or
@@ -232,7 +240,10 @@ game coach <question>    Game-aware advice using the configured AI
 offline mode on/off      Block/allow the Groq backup
 close <app or game>      Asks first, then closes it
 force close <app>        Asks first, then ends it without saving
-play <game>              Start a Steam, Epic Games or Xbox game
+play <game or modpack>   Start a Steam, Epic Games, Xbox or Modrinth game
+what apps are open       The game and the apps he knows that are running
+is <app> running         Yes or no
+open spotify             Also: opera gx, modrinth, obs
 my games                 List them
 open epic games          Launch Epic Games
 open xbox app            Launch Xbox app (if installed)

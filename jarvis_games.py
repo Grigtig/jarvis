@@ -156,11 +156,12 @@ def _store_package(folder):
 
 # -------------------------------------------------------------------- both
 def games():
-    """Every Epic and Xbox game on this PC. Read again once a minute."""
+    """Every Epic and Xbox game and Modrinth modpack on this PC. Read again once a minute."""
+    from jarvis_apps import modpacks
     now = time.monotonic()
     if _CACHE["at"] is None or now - _CACHE["at"] > CACHE_SECONDS:
         found = []
-        for source in (epic_games, xbox_games):
+        for source in (epic_games, xbox_games, modpacks):
             try:
                 found += source()
             except Exception as e:

@@ -109,6 +109,9 @@ function buildStats() {
 function showMetrics(m) {
   metrics = m;
   $("game").textContent = m.game || "No game running";
+  $("game").title = m.modpack ? `Modpack: ${m.modpack}` : "";
+  $("apps").hidden = !m.apps?.length;
+  $("apps").textContent = m.apps?.length ? `Also running: ${m.apps.join(", ")}` : "";
   $("fps").textContent = m.fps ?? "--";
   $("fps-note").textContent = m.fps == null ? m.fps_note || "" : "";
   for (const [key, , read] of GAUGES) {

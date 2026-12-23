@@ -32,6 +32,7 @@ from pathlib import Path
 
 import jarvis4_core as j4
 import jarvis_ai
+import jarvis_apps
 import jarvis_games
 
 try:
@@ -61,7 +62,6 @@ API_KEY = ""  # the Groq key
 APPS = {
     "discord": r"C:\Users\%USERNAME%\AppData\Local\Discord\Update.exe --processStart Discord.exe",
     "chrome": "chrome",
-    "spotify": "spotify",
     "notepad": "notepad",
     "calculator": "calc",
     "steam": "steam://open/main",
@@ -69,7 +69,7 @@ APPS = {
 }
 
 # Process names used by "close <app>" (without .exe). Apps you add to APPS are worked out automatically.
-PROC = {"discord": "Discord", "chrome": "chrome", "spotify": "Spotify", "notepad": "notepad",
+PROC = {"discord": "Discord", "chrome": "chrome", "notepad": "notepad",
         "calculator": "CalculatorApp", "steam": "steam", "task manager": "Taskmgr"}
 
 NEWS_FEEDS = {
@@ -659,6 +659,10 @@ def installed_games():
 
 def launch(query):
     query = query.lower().strip()
+    app = jarvis_apps.find(query) if OS == "Windows" else None
+    opened = jarvis_apps.start(app) if app else None
+    if opened:
+        return opened
     universal = j4.launch_universal(query)
     if universal:
         return universal
@@ -680,6 +684,8 @@ def launch(query):
         except OSError as e:
             return f"I couldn't start {hit.title()}: {e}"
         return f"Launching {hit.title()} through {games[hit][1]}."
+    if app:
+        return f"I can't find {app['name']} on this PC. Install it, then ask me again."
     return f"I don't know {query}. Check that the game is installed, or add the app to the APPS list in jarvis.py."
 
 
@@ -720,6 +726,9 @@ $env:JARVIS_PIDS -split ',' | ForEach-Object { [void](Get-Process -Id $_).CloseM
 def closable(query):
     """What "close <query>" means: one of your listed apps or an installed game, never a random program. None if unknown."""
     q = query.lower().strip()
+    app = jarvis_apps.find(q)
+    if app:
+        return {"label": app["name"], "folders": [], "programs": app["programs"], "app": app}
     match = difflib.get_close_matches(q, APPS.keys(), n=1, cutoff=0.7)
     if match:
         return {"label": match[0].title(), "folders": [], "programs": {_proc_name(match[0]).lower() + ".exe"}}
@@ -737,12 +746,17 @@ def _best(q, names):
 
 def running(target):
     """The running programs of an app or game."""
+    if target.get("app"):
+        return jarvis_apps.programs(target["app"])
     found = []
     for p in psutil.process_iter(["name", "exe"]) if psutil else ():
         name, path = p.info.get("name") or "", p.info.get("exe") or ""
         if p.pid == os.getpid() or not name:
             continue
-        if jarvis_games.belongs(target, name, path) if target["folders"] else name.lower() in target["programs"]:
+        if target.get("pack"):
+            if name.lower() in ("java.exe", "javaw.exe") and jarvis_apps.plays(target, p):
+                found.append(p)
+        elif jarvis_games.belongs(target, name, path) if target["folders"] else name.lower() in target["programs"]:
             found.append(p)
     return found
 
@@ -869,6 +883,9 @@ def handle(cmd):
         answer = part.handle(c, cmd)
         if answer is not None:
             return answer
+    answer = jarvis_apps.handle(sys.modules[__name__], c)
+    if answer is not None:
+        return answer
     v4 = j4.handle_command(c)
     if v4 is not None:
         return v4

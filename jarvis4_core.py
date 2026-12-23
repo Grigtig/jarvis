@@ -151,20 +151,11 @@ def launch_universal(target):
     q = target.lower().strip()
     if not IS_WIN:
         return None
-    uris = {"epic": "com.epicgames.launcher://", "epic games": "com.epicgames.launcher://", "xbox": "xbox:", "game pass": "xbox:", "roblox": "roblox-player:", "minecraft launcher": "minecraft:", "xbox app": "xbox:"}
+    uris = {"roblox": "roblox-player:", "minecraft launcher": "minecraft:"}
     if q in uris:
         try: os.startfile(uris[q])
         except Exception as e: return f"I couldn't open {q}: {e}"
         return f"Opening {q.title()}."
-    candidates = {
-        "epic games launcher": [os.path.expandvars(r"%ProgramFiles(x86)%\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"), os.path.expandvars(r"%ProgramFiles%\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe")],
-        "xbox app": [os.path.expandvars(r"%ProgramFiles%\WindowsApps\Microsoft.GamingApp_*")],
-    }
-    if q in candidates:
-        for p in candidates[q]:
-            if "*" not in p and Path(p).exists():
-                subprocess.Popen([p]); return f"Opening {q}."
-        return f"I couldn't find {q}; try its Windows app URI or install it first."
     return None
 
 
@@ -340,7 +331,11 @@ def handle_command(c):
     if c in ("offline mode off", "disable offline mode"): r = set_offline_mode(False); return r, r
     if c in ("offline mode status", "am i offline"): r = "Offline mode is " + ("on." if _OFFLINE_MODE else "off."); return r, r
     if c in ("system status", "performance", "check my pc", "system check", "pc health"): r = performance_report(); return r, r
-    if c in ("what game am i playing", "detect game", "current game"): r = "Currently detected: " + current_game(); return r, r
+    if c in ("what game am i playing", "detect game", "current game"):
+        r = "Currently detected: " + current_game()
+        pack = JARVIS.jarvis_v3.latest().get("modpack") if JARVIS and getattr(JARVIS, "jarvis_v3", None) else None
+        r += f", with the {pack} modpack from Modrinth" if pack and "Minecraft" in r else ""
+        return r, r
     if c in ("optimise performance", "optimize performance", "performance tips", "gaming performance"): r = performance_report(); return r, r
     if c in ("read screen text", "screen text"): r = screen_vision(); return r, r
     if c in ("screenshot", "take screenshot", "capture screen"): r = screen_vision(); return r, r

@@ -208,7 +208,7 @@ class Hud(Engine):
     # ---------------------------------------------------------------- what the page asks for
     def public_metrics(self):
         m = self.metrics_snapshot
-        keys = ("cpu", "ram", "gpu", "gpu_name", "gpu_temp", "gpu_mem_used", "gpu_mem_total", "game", "fps", "fps_note")
+        keys = ("cpu", "ram", "gpu", "gpu_name", "gpu_temp", "gpu_mem_used", "gpu_mem_total", "game", "modpack", "apps", "fps", "fps_note")
         return {k: m.get(k) for k in keys}
 
     def state(self):
