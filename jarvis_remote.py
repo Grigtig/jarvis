@@ -43,9 +43,9 @@ def lan_ip():
             return ""
 
 
-def _page():
+def _page(name="remote.html"):
     base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(base, "ui", "remote.html"), "rb") as f:
+    with open(os.path.join(base, "ui", name), "rb") as f:
         return f.read()
 
 
@@ -184,7 +184,7 @@ class Handler(BaseHTTPRequestHandler):
         for name, value in (("Content-Type", kind + "; charset=utf-8"), ("Content-Length", str(len(raw))),
                             ("Cache-Control", "no-store"), ("X-Frame-Options", "DENY"), ("X-Content-Type-Options", "nosniff"),
                             ("Referrer-Policy", "no-referrer"),
-                            ("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; frame-ancestors 'none'")):
+                            ("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; img-src 'self' blob:; frame-ancestors 'none'")):
             self.send_header(name, value)
         self.end_headers()
         self.wfile.write(raw)
@@ -198,6 +198,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {})
         if self.path == "/":
             return self.reply(200, _page(), "text/html")
+        assets = {"/jsqr.js": "third_party/jsqr/jsQR.js", "/pair-scanner.js": "pair-scanner.js"}
+        if self.path in assets:
+            return self.reply(200, _page(assets[self.path]), "application/javascript")
         if self.path == "/session":  # only lets a phone sign its first request
             return self.reply(200, {"session": self.remote.session})
         self.reply(404, {})

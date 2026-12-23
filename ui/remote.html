@@ -32,11 +32,22 @@ input { font: 16px system-ui, sans-serif; color: var(--text); background: var(--
 #note { color: var(--warn); min-height: 1.4em; font-size: 14px; }
 #pair { margin: auto 0; text-align: center; }
 #pair p { color: var(--dim); margin-top: 10px; }
+#scan { width: 100%; margin-top: 20px; color: #021018; background: var(--accent); }
+#scan-status { min-height: 3em; overflow-wrap: anywhere; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#pair { max-width: 440px; width: 100%; align-self: center; }
 </style>
 </head>
 <body>
 <header><h1>J.A.R.V.I.S</h1><span id="game"></span></header>
-<div id="pair" hidden><h2 id="pair-title">Pair this phone</h2><p id="pair-text">On your PC, open JARVIS, then Settings, Phone, and scan the code there.</p></div>
+<div id="pair" hidden><h2 id="pair-title">Pair this phone</h2>
+  <p id="pair-text">On your PC, open JARVIS → Settings → Phone to show a fresh pairing code. Keep both devices on the same Wi-Fi.</p>
+  <button id="scan" type="button" aria-describedby="scan-help scan-status">Scan pairing code</button>
+  <input id="scan-file" type="file" accept="image/*" capture="environment" aria-label="Take a picture of the JARVIS pairing code" hidden>
+  <p id="scan-help">Take a clear picture of the whole QR code. It is read only on this phone, never uploaded. No live preview on this HTTP page.</p>
+  <p id="scan-status" role="status" aria-live="polite"></p>
+  <p>Alternatively, scan the PC code with your phone’s Camera app and open its link.</p>
+</div>
 <div id="stats"></div>
 <button id="main" data-say="what should i do">What should I do?</button>
 <div class="grid" id="buttons">
@@ -50,6 +61,8 @@ input { font: 16px system-ui, sans-serif; color: var(--text); background: var(--
 <div id="log" role="log"></div>
 <p id="note" role="status"></p>
 <form id="ask"><input id="text" autocomplete="off" enterkeyhint="send" placeholder="Ask JARVIS" aria-label="Ask JARVIS"><button>Send</button></form>
+<script src="/jsqr.js"></script>
+<script src="/pair-scanner.js"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -141,9 +154,9 @@ async function poll() {
   try {
     const r = await post("/state", {});
     if (r.unknown) { try { localStorage.removeItem("jarvis"); } catch {} useKey(""); paired(false); $("pair-title").textContent = "This phone isn't paired"; }
-    else if (r.ok) { try { localStorage.setItem("jarvis", key); } catch {} paired(true); show(r.data); }
+    else if (r.ok) { try { localStorage.setItem("jarvis", key); } catch {} paired(true); show(r.data); return true; }
   } catch { note("Can't reach JARVIS. Is he running, and is this phone on the same Wi-Fi?"); }
-  busy = false;
+  finally { busy = false; }
 }
 for (const b of document.querySelectorAll("[data-say]")) b.onclick = () => say(b.dataset.say);
 $("coach").onclick = () => say($("coach").getAttribute("aria-pressed") === "true" ? "live coach off" : "live coach on");
@@ -156,6 +169,11 @@ function begin() {
 }
 addEventListener("hashchange", begin);
 document.addEventListener("visibilitychange", poll);
+JarvisPairScanner.attach(async (scannedKey) => {
+  useKey(scannedKey);
+  session = "";
+  return await poll();
+});
 begin();
 setInterval(poll, 2000);
 </script>

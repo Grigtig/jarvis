@@ -1,0 +1,3 @@
+# Optional development/browser fixture tests only; not application dependencies.
+playwright==1.58.2
+qrcode==8.2
