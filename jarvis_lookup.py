@@ -20,7 +20,7 @@ import jarvis_ai
 import jarvis_v3
 import jarvis_vision
 
-USER_AGENT = "JARVIS/8.0 (local game-guide assistant; https://github.com/Grigtig/jarvis-downloads; user-requested lookups)"
+USER_AGENT = "JARVIS/8.1 (local game-guide assistant; https://github.com/Grigtig/jarvis-downloads; user-requested lookups)"
 DIRECTORY = "https://raw.githubusercontent.com/IndieWikiBuddy/indie-wiki-buddy-data/main/data/sitesEN.json"
 DIRECTORY_CREDIT = "Wiki directory: Indie Wiki Buddy (MIT), https://getindie.wiki/"
 WIKIPEDIA = "https://en.wikipedia.org/wiki/"

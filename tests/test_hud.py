@@ -37,7 +37,7 @@ def hud(monkeypatch):
     t.think.set(); t.talk.set()
 
     class Overlay:
-        def __init__(self, accent): pass
+        def __init__(self, accent, place=None, on_place=None): t.place, t.on_place = place, on_place
         def __getattr__(self, name): return lambda *a: t.overlay.append((name, *a))
 
     class Listener:
@@ -288,3 +288,12 @@ def test_game_setups_real_bridge_and_metrics_dispatch(hud, monkeypatch):
     assert hud.api.coach_mode("strategy") == "strategy"
     assert hud.api.state()["coach_mode"] == "strategy"
     assert "Removed" in hud.api.remove_game_setup("Roblox")
+
+
+def test_moving_the_popup_from_settings(hud):
+    api = hud.api
+    api.move_popup(); api.reset_popup()
+    assert ("move",) in hud.overlay and ("reset",) in hud.overlay
+    hud.on_place([0.5, 1.0, 0, 0])
+    assert jarvis.read_settings()["popup_place"] == [0.5, 1.0, 0, 0]
+    assert 'id="popup-move"' in HTML and 'id="popup-reset"' in HTML

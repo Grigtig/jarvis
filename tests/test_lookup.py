@@ -152,7 +152,7 @@ def test_allowed_articles_cached_and_polite_headers(monkeypatch):
         def read(self, n): return b"User-agent: *\nAllow: /\n" if calls[-1].full_url.endswith("robots.txt") else b"guide"
     def open_(req, timeout):
         calls.append(req)
-        assert timeout == 8 and "JARVIS/8.0" in req.get_header("User-agent")
+        assert timeout == 8 and "JARVIS/8.1" in req.get_header("User-agent")
         return Response()
     monkeypatch.setattr(lookup._WEB, "open", open_)
     monkeypatch.setattr(lookup._CANCEL, "wait", lambda t: False)

@@ -315,6 +315,8 @@ function buildSettings() {
   $("steam").value = state.steam;
   $("weather").value = state.weather;
   $("profile-save").onclick = async () => { await api.save_profile($("steam").value, $("weather").value); tell("Saved."); };
+  $("popup-move").onclick = () => api.move_popup();
+  $("popup-reset").onclick = () => api.reset_popup();
   $("hotkey-change").onclick = () => { $("hotkey-help").textContent = "Press the keys you want, then let go."; api.change_hotkey(false); };
   buildGaming();
   buildSetups();

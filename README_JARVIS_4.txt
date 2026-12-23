@@ -1,10 +1,10 @@
-J.A.R.V.I.S 8.0 - GUIDES, WARNINGS, GAME SETUPS AND PILOT MODE
+J.A.R.V.I.S 8.1 - GUIDES, WARNINGS, GAME SETUPS AND PILOT MODE
 ================================================================
 
 INSTALL
 -------
 1. Close any older JARVIS (Exit in its tray icon).
-2. Run JARVIS-Setup-8.0.exe from
+2. Run JARVIS-Setup-8.1.exe from
    https://github.com/Grigtig/jarvis-downloads/releases/latest
    If Windows says "Windows protected your PC", press More info, then Run anyway.
    It says that about any new program without a paid signing certificate.
@@ -26,6 +26,11 @@ What happened is written to %LOCALAPPDATA%\JARVIS\updates\update.log.
 
 UNINSTALL: Windows Settings, Apps, JARVIS. Settings and memories stay in
 %APPDATA%\JARVIS; delete that folder too if you don't want them.
+
+NEW IN 8.1
+- Move the pop-up. Settings, Controls, "Move the pop-up" shows it so you can drag it
+  anywhere, also to another screen. It stays where you drop it. "Put it back" returns
+  it to the top middle.
 
 NEW IN 8.0
 - Game guides. Ask "how do I beat Margit in Elden Ring?" or "where do I find
