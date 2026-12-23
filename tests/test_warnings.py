@@ -210,6 +210,8 @@ def test_real_snapshot_dispatch_to_overlay_and_speech(monkeypatch, muted, busy, 
     e.warnings, e.metrics_snapshot = r.w, {}
     e.muted, e.overlay_enabled, e.listen_pending = muted, True, False
     e.tracker = types.SimpleNamespace(feed=lambda s: None)
+    to_setups = []
+    e.setups = types.SimpleNamespace(feed=to_setups.append)
     e.show_metrics = lambda s: None
     e.is_busy = lambda: busy
     e.show_overlay = lambda *args: events.append(("overlay", *args))
@@ -223,6 +225,7 @@ def test_real_snapshot_dispatch_to_overlay_and_speech(monkeypatch, muted, busy, 
     for _ in range(14):
         r.now += 2
         e.dispatch(("metrics", {**r.snap, **({"gpu_temp": 85} if warning == "heat" else {"fps": 67})}))
+    assert len(to_setups) == 14  # every snapshot also reaches the game setups
     assert len([x for x in events if x[0] == "overlay"]) == 1
     assert bool([x for x in events if x[0] == "speech"]) is speaks
     assert e.metrics_snapshot["gpu_temp" if warning == "heat" else "fps"] == (85 if warning == "heat" else 67)
