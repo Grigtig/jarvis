@@ -276,7 +276,10 @@ def plan(question, game=""):
         {"role": "user", "content": json.dumps({"detected_game": game, "question": question})}], SCHEMA)
     titles = [data.get("subject", "")] + data.get("pages", [])[:3]
     titles = list(dict.fromkeys(_words(t, 100) for t in titles if isinstance(t, str) and _words(t)))
-    return {"game": _words(data.get("game", ""), 80), "search": _words(data.get("search", ""), 100), "pages": titles[:3]}
+    selected = _words(data.get("game", ""), 80)
+    if game and _flat(game) in _flat(question):
+        selected = game  # the user confirmed detection; the model must not misspell or replace it
+    return {"game": selected, "search": _words(data.get("search", ""), 100), "pages": titles[:3]}
 
 
 def _flat(s):

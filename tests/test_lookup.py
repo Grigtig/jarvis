@@ -304,3 +304,9 @@ def test_rate_limit_prevents_retry_via_other_titles(monkeypatch):
     with pytest.raises(lookup.Unavailable, match="asked me to stop"):
         lookup._raw("https://example.com/wiki/Two")
     assert len(calls) == 1
+
+
+def test_game_name_confirmed_by_question_cannot_be_corrupted_by_model(monkeypatch):
+    monkeypatch.setattr(lookup, "_local", lambda *a: {
+        "game": "Old School RuneSauce", "search": "rune essence", "subject": "Rune essence", "pages": ["Rune essence"]})
+    assert lookup.plan("Where do I find rune essence in Old School RuneScape?", "Old School RuneScape")["game"] == "Old School RuneScape"
