@@ -111,10 +111,14 @@ def read_json(path):
 
 def report_open(window):
     """JARVIS calls this once its window is up. JarvisUpdater.exe is waiting for it."""
-    try:
-        write_json(UPDATES / "opened.json", {"version": installed_version(), "window": window, "pid": os.getpid()})
-    except OSError:
-        pass
+    report = {"version": installed_version(), "window": window, "pid": os.getpid()}
+    for _ in range(20):  # antivirus or a backup program can hold the file for a moment
+        try:
+            return write_json(UPDATES / "opened.json", report)
+        except OSError as e:
+            reason = e
+            time.sleep(0.1)
+    log(f"{report['version']} opened but could not say so: {reason}")
 
 
 def take_result():
@@ -330,6 +334,7 @@ def opens(exe, version, window, seconds=OPEN_TIMEOUT):
         if process.poll() is not None:
             return "it closed straight away"
         time.sleep(0.25)
+    log(f"waited for {version} ({window or 'any'} window), last heard: {read_json(seen) or 'nothing'}")
     stop(process)
     return "its window did not open in time"
 

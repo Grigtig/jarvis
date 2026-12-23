@@ -38,6 +38,7 @@ LIMIT = 14 * 60  # seconds for the whole test
 def check(what, ok, detail=""):
     results.append((what, bool(ok)))
     print(f"[{'PASS' if ok else 'FAIL'}] {what} {detail}", flush=True)
+    return bool(ok)
 
 
 def wait(cond, seconds):
@@ -215,7 +216,13 @@ def main():
         page.locator("#update-get").wait_for(timeout=30000)
         picture("2-update-offered")
         page.locator("#update-get").click()
-    check("Update 7.0.1 installs and JARVIS opens again", wait(lambda: opened("7.0.1"), 300), update_log())
+    done = wait(lambda: opened("7.0.1") or "going back" in " ".join(update_log()), 300)
+    if not check("Update 7.0.1 installs and JARVIS opens again", done and opened("7.0.1"), update_log()):
+        for path in (ju.UPDATES / "opened.json", ju.UPDATES / "result.json", ju.UPDATES / "plan.json", APP / "_internal/version.txt"):
+            print(f"  {path.name}: {path.read_text(encoding='utf-8') if path.is_file() else 'missing'}")
+        print("  " + ", ".join(p.name for p in ju.UPDATES.iterdir()))
+        picture("3-not-updated")
+        return
     time.sleep(6)
     picture("3-updated")
     check("Settings and memories survive the update", kept())
