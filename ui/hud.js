@@ -9,14 +9,26 @@ let api, state, metrics = {}, activity = "idle", level = null, shown = true;
 const cards = { news: "", deals: "", trending: "", wish: "", weather: "" };
 
 // ---------------------------------------------------------------- the orb
+// JARVIS's own two looks, in the order of the orb's settings: asleep while you are away, and glowing while the PC runs hot.
+OrbLib.ORB_PARAMS.rest = [0, 0, 0.12, 0.04, 0.02, 0.25, 0, 0, 0, 0, 0.42, 0.06, 0, 0, 0, 0];
+OrbLib.ORB_PARAMS.hot = [0.15, 0, 0.6, 0.3, 0.35, 1.2, 0.8, 0.7, 0, 0, 1, 0.5, 0, 0.3, 0, 0];
+const alive = () => !!state?.switches?.living_orb;
 const orb = {
   gl: null, ctx: null, canvas: $("orb"), t: 0, last: 0, since: 0, wake: Infinity, done: Infinity, fail: Infinity,
   amp: 0, was: "", params: new OrbLib.OrbParams(),
+  // Where he is looking (-1 to 1 each way), how fast his time runs, and when he next glances around.
+  gaze: [0, 0], aim: [0, 0], pace: 1, moved: -1e9, glance: 20, still: matchMedia("(prefers-reduced-motion: reduce)"),
   init() {
     this.gl = OrbLib.NeuralOrb.create(this.canvas);
     if (!this.gl) this.ctx = this.canvas.getContext("2d");
     this.canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());
     this.canvas.addEventListener("webglcontextrestored", () => { this.gl = OrbLib.NeuralOrb.create(this.canvas); });
+    document.addEventListener("pointermove", (e) => {
+      const b = $("core").getBoundingClientRect(), side = (v) => Math.max(-1, Math.min(1, v));
+      this.aim = [side((e.clientX - b.x - b.width / 2) / (innerWidth / 2)), side((e.clientY - b.y - b.height / 2) / (innerHeight / 2))];
+      this.moved = this.last;
+    });
+    this.canvas.addEventListener("pointerdown", () => { if (alive()) this.wake = 0; });
     new ResizeObserver(() => this.fit()).observe($("core"));
     this.fit();
     requestAnimationFrame((now) => this.frame(now));
@@ -34,7 +46,22 @@ const orb = {
     if (this.fail < 2.6) return "error";
     if (this.wake < 0.7) return "wake";
     const look = { listening: "listen", thinking: "normal", working: "tool", speaking: "speak" }[activity];
-    return look || (this.done < 1.8 ? "success" : "idle");
+    return look || (this.done < 1.8 ? "success" : alive() && state.mood === "resting" ? "rest" : alive() && state.mood === "hot" ? "hot" : "idle");
+  },
+  /** Turn towards the mouse, or glance around now and then when it is still. */
+  attend(dt, look) {
+    const ease = (from, to, speed) => from + (to - from) * (1 - Math.exp(-dt * speed));
+    if (this.last - this.moved > 6000) {
+      if (this.t > this.glance) {
+        this.aim = Math.abs(this.aim[0]) + Math.abs(this.aim[1]) > 0.05 ? [0, 0] : [Math.random() * 1.4 - 0.7, Math.random() * 0.8 - 0.4];
+        this.glance = this.t + (this.aim[0] ? 2 : 12 + Math.random() * 25);
+      }
+    } else this.glance = this.t + 4;
+    const aim = alive() && look !== "rest" && !this.still.matches ? this.aim : [0, 0];
+    this.gaze = this.gaze.map((g, i) => ease(g, aim[i], 3.5));
+    this.pace = ease(this.pace, look === "rest" ? 0.4 : 1, 1.2);
+    this.canvas.style.translate = `${(this.gaze[0] * 2.5).toFixed(2)}% ${(this.gaze[1] * 2.5).toFixed(2)}%`;
+    this.params.tau = look === "rest" ? 1.8 : 0.32;  // he drifts off slowly and wakes quickly
   },
   paused() { return !shown || document.hidden || (!!metrics.game && !document.hasFocus()); },
   frame(now) {
@@ -47,9 +74,10 @@ const orb = {
     this.dirty = false;
     this.last = now;
     const dt = Math.min(gap / 1000, 0.1);
-    this.t += dt; this.wake += dt; this.done += dt; this.fail += dt; this.since += dt;
+    this.t += dt * this.pace; this.wake += dt; this.done += dt; this.fail += dt; this.since += dt;
     const look = this.look();
     if (look !== this.was) { this.was = look; this.since = 0; }
+    this.attend(dt, look);
     const talking = activity === "speaking" || activity === "listening";
     // Without a loudness reading (Windows' basic voice) a gentle pulse still shows he is talking.
     const want = !talking ? 0 : level ?? (activity === "speaking" ? 0.35 + 0.25 * Math.sin(this.t * 9) : 0);
@@ -59,7 +87,7 @@ const orb = {
     if (this.gl) {
       this.gl.render({ t: this.t, dt, params, stateAge: this.since, accent: state.accents[state.accent],
         amp: activity === "speaking" ? this.amp : 0, listen: activity === "listening" ? this.amp : 0,
-        sinceWake: this.wake, sinceDone: this.done });
+        sinceWake: this.wake, sinceDone: this.done, turn: this.gaze[0] * 0.7, tilt: this.gaze[1] * 0.45 });
     } else this.plain();
   },
   /** A simple cloud for PCs without WebGL2. */
@@ -68,9 +96,9 @@ const orb = {
     c.clearRect(0, 0, s, s);
     c.fillStyle = state.accents[state.accent];
     for (let i = 0; i < 900; i++) {
-      const y = 1 - (2 * i) / 899, a = i * 2.39996 + this.t * 0.3, w = Math.sqrt(1 - y * y);
+      const y = 1 - (2 * i) / 899, a = i * 2.39996 + this.t * 0.3 - this.gaze[0] * 0.7, w = Math.sqrt(1 - y * y);
       const z = w * Math.sin(a), d = 1 + 0.08 * Math.sin(this.t + i);
-      c.globalAlpha = 0.25 + 0.35 * (z + 1);
+      c.globalAlpha = (0.25 + 0.35 * (z + 1)) * (0.4 + 0.6 * Math.max(0, (this.pace - 0.4) / 0.6));
       c.fillRect(s / 2 + w * Math.cos(a) * r * d, s / 2 + y * r * d, 1.5 + z, 1.5 + z);
     }
   },
@@ -147,7 +175,8 @@ const WORDS = { idle: "Online", listening: "Listening", thinking: "Thinking", wo
 let notice = "", noticeTimer;
 function showActivity() {
   const failed = orb.fail < 2.6;
-  $("activity").textContent = failed ? "Something went wrong" : WORDS[activity];
+  const resting = activity === "idle" && alive() && state.mood === "resting";
+  $("activity").textContent = failed ? "Something went wrong" : resting ? "Resting" : WORDS[activity];
   $("activity").classList.toggle("bad", failed);
   $("mic-label").textContent = activity === "listening" ? "Stop" : "Speak";
   $("mic").classList.toggle("on", activity === "listening");
@@ -218,7 +247,7 @@ function showSettings(open) {
   clearInterval(aiTimer);
   $("pair-code").hidden = true;
   $("pair-note").textContent = "";
-  if (open) { checkModels(); loadMics(); pollDownload(); aiTimer = setInterval(pollDownload, 700); }
+  if (open) { loadSetups(); checkModels(); loadMics(); pollDownload(); aiTimer = setInterval(pollDownload, 700); }
   else $("open-settings").focus();
 }
 function tab(name) {
@@ -288,6 +317,7 @@ function buildSettings() {
   $("profile-save").onclick = async () => { await api.save_profile($("steam").value, $("weather").value); tell("Saved."); };
   $("hotkey-change").onclick = () => { $("hotkey-help").textContent = "Press the keys you want, then let go."; api.change_hotkey(false); };
   buildGaming();
+  buildSetups();
   buildUpdates();
 
   $("mic-level").value = state.voice.level;
@@ -386,7 +416,66 @@ function showVision() {
   $("vision-download").disabled = !missing || job.running;
   $("vision-note").textContent = ai.installed == null ? ai.problem || "" : missing ? `Not downloaded yet. ${ai.suggested[now] || ""}` : "Ready.";
 }
+function showWarnings() {
+  $("warning-heat").setAttribute("aria-checked", state.warnings.heat);
+  $("warning-fps").setAttribute("aria-checked", state.warnings.fps);
+  $("warning-limit").value = state.warnings.limit;
+}
+let setups = { games: [], setups: {}, apps: [] };
+async function loadSetups(preferCurrent = false) {
+  try {
+    const previous = $("setup-game").value;
+    setups = await api.game_setups();
+    $("setup-game").replaceChildren(...setups.games.map((n) => new Option(n, n)));
+    const wanted = preferCurrent ? setups.current : previous;
+    $("setup-game").value = setups.games.includes(wanted) ? wanted : setups.current || setups.games[0] || "";
+    $("setup-apps").replaceChildren(...setups.apps.map((name) => {
+      const input = make("input", { type: "checkbox", value: name });
+      return make("label", {}, input, document.createTextNode(name.replace(/\b\w/g, (c) => c.toUpperCase())));
+    }));
+    showSetup();
+  } catch (e) { $("setup-note").textContent = "Couldn't load game setups. Try Refresh games."; }
+}
+function showSetup() {
+  const name = $("setup-game").value, saved = Object.values(setups.setups).find((s) => s.name === name);
+  $("setup-empty").textContent = !name ? "No games found yet. Start your game, then press Refresh games. Roblox is included while running." : saved ? "Your saved choices are below." : "No setup saved for this game yet. Leave any choice off to keep it unchanged.";
+  for (const id of ["setup-save", "setup-remove", "setup-try"]) $(id).disabled = !name;
+  $("setup-remove").disabled = !saved;
+  $("setup-try").disabled = !saved;
+  $("setup-volume-on").checked = saved?.volume != null;
+  $("setup-volume").value = saved?.volume ?? 50;
+  $("setup-volume").disabled = !$("setup-volume-on").checked;
+  $("setup-volume-out").textContent = $("setup-volume").value + "%";
+  $("setup-coach").value = saved?.coach ?? "";
+  for (const input of $("setup-apps").querySelectorAll("input")) input.checked = (saved?.apps || []).includes(input.value);
+}
+function buildSetups() {
+  $("coach-mode").value = state.coach_mode || "general";
+  $("coach-mode").onchange = async () => { $("coach-mode").value = await api.coach_mode($("coach-mode").value); };
+  $("setup-game").onchange = () => { $("setup-note").textContent = ""; showSetup(); };
+  $("setup-refresh").onclick = () => loadSetups();
+  $("setup-volume-on").onchange = () => { $("setup-volume").disabled = !$("setup-volume-on").checked; };
+  $("setup-volume").oninput = () => { $("setup-volume-out").textContent = $("setup-volume").value + "%"; };
+  $("setup-save").onclick = async () => {
+    const value = { name: $("setup-game").value, volume: $("setup-volume-on").checked ? Number($("setup-volume").value) : null,
+      apps: [...$("setup-apps").querySelectorAll("input:checked")].map((n) => n.value), coach: $("setup-coach").value || null, mode: state.coach_mode || "general" };
+    $("setup-note").textContent = await api.save_game_setup(value);
+    await loadSetups();
+  };
+  $("setup-remove").onclick = async () => { $("setup-note").textContent = await api.remove_game_setup($("setup-game").value); await loadSetups(); };
+  $("setup-try").onclick = async () => { $("setup-note").textContent = await api.try_game_setup($("setup-game").value); };
+  $("setup-undo").onclick = async () => { $("setup-note").textContent = await api.undo_game_setup(); };
+}
 function buildGaming() {
+  for (const kind of ["heat", "fps"]) document.getElementById(`warning-${kind}`).onclick = async () => {
+    state.warnings = await api.warning(kind, !state.warnings[kind]); showWarnings();
+  };
+  $("warning-save").onclick = async () => {
+    const value = Number($("warning-limit").value);
+    if (!Number.isInteger(value) || value < 60 || value > 89) { $("warning-problem").textContent = "Choose a whole number from 60 to 89."; return; }
+    state.warnings = await api.warning("limit", value); showWarnings(); $("warning-problem").textContent = "Saved.";
+  };
+  showWarnings();
   $("look-change").onclick = () => { $("look-help").textContent = "Press the key you want, then let go."; api.change_hotkey(true); };
   $("vision-model").onchange = async () => { state.vision = $("vision-model").value; await api.save_vision(state.vision); showVision(); };
   $("vision-download").onclick = async () => { $("vision-progress").textContent = await api.download($("vision-model").value); pollDownload(); };
@@ -412,7 +501,23 @@ function buildMenus() {
 }
 
 // ---------------------------------------------------------------- what JARVIS sends
+function showPilot(p) {
+  showSwitch("pilot", p.on);
+  $("pilot-status").hidden = !p.on;
+  $("pilot-status").textContent = p.moving ? "Pilot moving. Move your mouse to cancel this action. Escape turns pilot mode off" : "Pilot mode on. Apps only";
+}
 const HANDLERS = {
+  pilot(p) { state.pilot = p; showPilot(p); },
+  warnings(e) { state.warnings = e.state; showWarnings(); },
+  guide_source({ source }) {
+    const old = document.getElementById("guide-source");
+    if (old) old.remove();
+    if (!source || !/^https?:\/\//i.test(source.url)) return;
+    const button = make("button", { id: "guide-source", className: "text", textContent: `Source: ${source.title}`,
+      title: source.url, onclick: () => api.open_guide_source(source.url) });
+    $("log").append(button);
+    $("log").scrollTop = $("log").scrollHeight;
+  },
   line: addLine,
   question: showQuestion,
   card({ key, text }) { cards[key] = text; if (key === feed) showFeed(); },
@@ -427,7 +532,13 @@ const HANDLERS = {
   wake({ on, state: s }) { state.wake = { on, state: s }; showWake(); },
   hotkey({ combo, look }) { showHotkey(combo, look); },
   look: showLook,
-  coach({ on, state: s }) { state.coach_state = s; showSwitch("coach", on); showCoach(on); },
+  coach({ on, state: s, mode }) { if (mode) { state.coach_mode = mode; $("coach-mode").value = mode; } state.coach_state = s; showSwitch("coach", on); showCoach(on); },
+  setup_edit() { showSettings(true); tab("Game setups"); loadSetups(true); },
+  mood({ name }) {
+    if (state.mood === "resting" && name !== "resting") orb.wake = 0;  // he notices you are back
+    state.mood = name;
+    showActivity();
+  },
   remote(r) { state.remote = r; showSwitch("remote", r.on); showRemote(); },
   update({ kind, ...u }) { showUpdate(u); },
   failed() { orb.fail = 0; showActivity(); setTimeout(showActivity, 2700); },
@@ -454,9 +565,12 @@ async function start() {
   for (const [name, on] of Object.entries(state.switches)) showSwitch(name, on);
   for (const b of document.querySelectorAll("[data-switch]")) b.onclick = async () => {
     const name = b.dataset.switch, on = b.getAttribute(b.classList.contains("switch") ? "aria-checked" : "aria-pressed") !== "true";
-    showSwitch(name, await api.switch(name, on));
+    const now = await api.switch(name, on);
+    if (name in state.switches) state.switches[name] = now;
+    showSwitch(name, now);
   };
   showWake();
+  showPilot(state.pilot);
   showMetrics(state.metrics);
   if (state.metrics.gpu_mem_total) $("ai-gpu").textContent = `(${Math.round(state.metrics.gpu_mem_total / 1024)} GB graphics card, shared with your game)`;
   $("ask").onsubmit = async (e) => { e.preventDefault(); const box = $("text"), text = box.value; if (await send(text)) box.value = ""; };

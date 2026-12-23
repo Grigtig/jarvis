@@ -47,6 +47,7 @@
       <canvas id="orb"></canvas>
     </div>
     <p id="activity" role="status">Starting</p>
+    <p id="pilot-status" class="note" role="status" hidden></p>
     <p id="hint"></p>
     <div class="controls">
       <button class="chip" data-switch="wake" aria-pressed="false"><i></i><span>Hey Jarvis</span></button>
@@ -95,6 +96,8 @@
   </section>
 
   <section data-tab="Gaming">
+    <button type="button" class="switch" data-switch="game_lookup" role="switch"><span>Look up game guides when I ask</span><i></i></button>
+    <p class="note">Only the game name and search words go online, never pictures, memories or chat. Offline mode blocks lookups. Press Speak or your voice key to cancel.</p>
     <label for="vision-model">Model that looks at your screen</label>
     <select id="vision-model"></select>
     <p class="note" id="vision-note"></p>
@@ -106,10 +109,39 @@
     <p class="note" id="look-help"></p>
     <button type="button" class="switch" data-switch="coach" role="switch"><span>Live Coach: watch my game and speak up</span><i></i></button>
     <p class="note" id="coach-note"></p>
+    <label for="coach-mode">Coach mode</label>
+    <select id="coach-mode"><option value="general">General</option><option value="strategy">Strategy</option><option value="combat">Combat</option><option value="exploration">Exploration</option></select>
+    <p class="note">Changes Live Coach and “what should I do”. Choosing a mode does not turn Live Coach on.</p>
     <button type="button" class="switch" data-switch="session_spoken" role="switch"><span>Read the report aloud when I quit a game</span><i></i></button>
+    <label>Live warnings</label>
+    <button type="button" class="switch" id="warning-heat" role="switch" aria-checked="true"><span>Warn when my graphics card stays hot</span><i></i></button>
+    <button type="button" class="switch" id="warning-fps" role="switch" aria-checked="true"><span>Warn when my frame rate drops sharply</span><i></i></button>
+    <label for="warning-limit">Heat warning at (degrees Celsius)</label>
+    <input id="warning-limit" type="number" min="60" max="89" step="1" value="82">
+    <div class="row"><button type="button" id="warning-save">Save heat limit</button><span class="problem" id="warning-problem"></span></div>
+    <p class="note">Only while a game is running. Heat must last 20 seconds. Frame rate warnings wait through the first minute and ignore likely menus and changed frame limits. Mute keeps warnings silent.</p>
+    <p class="note">82 degrees leaves room below NVIDIA's published 90-degree maximum for the RTX 4060 Ti. Warnings never change anything on your PC.</p>
     <label>Frame rate</label>
     <div class="row"><button type="button" id="fps-allow">Allow FPS</button></div>
     <p class="note">Only needed if the FPS panel asks for permission. Windows asks you to confirm, then restart your PC.</p>
+  </section>
+
+  <section data-tab="Game setups">
+    <h2>Ready when your game starts</h2>
+    <p class="note">Volume and coach return when you quit, unless you change them yourself. Apps stay open.</p>
+    <label for="setup-game">Game</label>
+    <div class="row"><select id="setup-game"></select><button type="button" id="setup-refresh">Refresh games</button></div>
+    <p class="note" id="setup-empty"></p>
+    <label><input type="checkbox" id="setup-volume-on"> Set PC volume</label>
+    <div class="row"><input type="range" min="0" max="100" step="1" value="50" id="setup-volume" aria-label="PC volume"><output id="setup-volume-out">50%</output></div>
+    <label>Apps to open</label>
+    <div id="setup-apps" class="setup-apps"></div>
+    <p class="note">Open apps are left alone. Some apps may still come forward.</p>
+    <label for="setup-coach">Live Coach</label>
+    <select id="setup-coach"><option value="">Leave as is</option><option value="off">Off</option><option value="general">On · General</option><option value="strategy">On · Strategy</option><option value="combat">On · Combat</option><option value="exploration">On · Exploration</option></select>
+    <div class="row"><button type="button" id="setup-save">Save</button><button type="button" id="setup-remove">Remove</button><button type="button" id="setup-try">Try it now</button><button type="button" id="setup-undo">Undo try</button></div>
+    <p class="note" id="setup-note" role="status"></p>
+    <p class="note">Try it now uses your saved choices. Outside a game, use Undo try to put volume and coach back. A game already running when JARVIS opens is left alone.</p>
   </section>
 
   <section data-tab="Phone">
@@ -128,6 +160,8 @@
     <button type="button" class="switch" data-switch="wake" role="switch"><span>Listen for "Hey Jarvis"</span><i></i></button>
     <button type="button" class="switch" data-switch="voice_chat" role="switch"><span>Voice chat: listen again after each reply</span><i></i></button>
     <button type="button" class="switch" data-switch="mute" role="switch"><span>Mute JARVIS's voice</span><i></i></button>
+    <button type="button" class="switch" data-switch="greetings" role="switch"><span>Greet me and speak up on his own</span><i></i></button>
+    <p class="note">When you open him, when you come back after 20 minutes, and once if you are still playing after midnight.</p>
     <label for="mic-name">Microphone</label>
     <select id="mic-name"></select>
     <label for="mic-level">Trigger level <output id="mic-level-out"></output></label>
@@ -138,12 +172,14 @@
   </section>
 
   <section data-tab="Controls">
+    <button type="button" class="switch" data-switch="pilot" role="switch"><span>Pilot mode, mouse control</span><i></i></button>
+    <p class="note">Say “pilot mode on”, then “click Library” or “scroll down”. Works in Windows and apps, never in games. Moving your mouse cancels what he is doing. “Stop” or Escape turns pilot mode off, and so do two minutes without using it. He asks before risky buttons and before buttons he found by looking at the screen. Saying “stop” needs Windows English speech and a microphone.</p>
     <label>Hotkey <b id="hotkey-now"></b></label>
     <div class="row"><button type="button" id="hotkey-change">Change hotkey</button></div>
     <p class="note" id="hotkey-help">F2 also works while this window is focused.</p>
     <button type="button" class="switch" data-switch="overlay" role="switch"><span>Show answers on top of games</span><i></i></button>
     <button type="button" class="switch" data-switch="startup" role="switch"><span>Start with Windows</span><i></i></button>
-    <button type="button" class="switch" data-switch="offline" role="switch"><span>Offline mode: never use the Groq backup</span><i></i></button>
+    <button type="button" class="switch" data-switch="offline" role="switch"><span>Offline mode: block online AI and game guides</span><i></i></button>
     <label for="steam">Steam profile name or ID, for wishlist deals</label>
     <input id="steam" autocomplete="off" spellcheck="false">
     <label for="weather">Weather location</label>
@@ -171,6 +207,8 @@
   <section data-tab="Look">
     <label>Colour</label>
     <div id="accents" class="accents"></div>
+    <button type="button" class="switch" data-switch="living_orb" role="switch"><span>Living orb</span><i></i></button>
+    <p class="note">He turns towards your mouse, reacts when you click him, glows when your graphics card is hot, and rests after five minutes without mouse or keyboard. He only checks when they were last used, never what you type.</p>
     <p class="note">The orb pauses while a game is running and this window is not in front.</p>
     <p class="note">Orb adapted from <span class="sel">Open Ultron</span> by Nitish, Apache License 2.0.</p>
   </section>

@@ -20,6 +20,7 @@ import jarvis_single
 import jarvis_update
 import jarvis_v3
 import jarvis_vision
+import jarvis_lookup
 from jarvis_coach import COACH
 from jarvis_engine import VERSION, Engine, format_card
 from jarvis_overlay import OverlayThread
@@ -86,6 +87,7 @@ class Hud(Engine):
         self.minimized = False
         self.closing = False  # True once JARVIS is really exiting, not just hiding
         self.overlay = OverlayThread(ACCENTS[self.accent])
+        self.setups.request_edit = lambda: self.feed.put("setup_edit") or True
 
     window_kind = "main"
 
@@ -133,6 +135,10 @@ class Hud(Engine):
             self.feed.put("level", value=level)
 
     # ---------------------------------------------------------------- what the engine shows
+    def show_pilot(self):
+        super().show_pilot()
+        self.feed.put("pilot", **self.pilot.public())
+
     def show_line(self, who, text):
         first = text.startswith(("You:", "JARVIS:"))
         self.feed.put("line", who=who, text=text.split(":", 1)[1].strip() if first else text, first=first)
@@ -147,7 +153,10 @@ class Hud(Engine):
         self.feed.put("look", **{k: look[k] for k in ("image", "seen", "moment", "game", "seconds", "live")})
 
     def show_coach(self):
-        self.feed.put("coach", on=COACH.on, state=COACH.state)
+        self.feed.put("coach", on=COACH.on, state=COACH.state, mode=COACH.mode)
+
+    def show_mood(self, mood):
+        self.feed.put("mood", name=mood)
 
     def show_remote(self):
         self.feed.put("remote", **self.remote_state())
@@ -173,7 +182,7 @@ class Hud(Engine):
         self.feed.put("alert")
 
     def show_overlay(self, state, text):
-        self.overlay.show(state, text)
+        self.overlay.show(state, ("Pilot mode on. " if self.pilot.on else "") + text)
 
     def fade_overlay(self):
         self.overlay.fade()
@@ -189,6 +198,7 @@ class Hud(Engine):
         self.window.hide()
 
     def on_closing(self):
+        self.pilot.stop()
         """The X button. Returning False keeps the window alive. Runs on the window's thread."""
         if self.closing or not self.running:
             return True
@@ -206,20 +216,31 @@ class Hud(Engine):
         self.window.destroy()
 
     # ---------------------------------------------------------------- what the page asks for
+    def show_warning_settings(self, state):
+        self.feed.put("warnings", state=state)
+
     def public_metrics(self):
         m = self.metrics_snapshot
         keys = ("cpu", "ram", "gpu", "gpu_name", "gpu_temp", "gpu_mem_used", "gpu_mem_total", "game", "modpack", "apps", "fps", "fps_note")
         return {k: m.get(k) for k in keys}
+
+    def show_source(self, source):
+        self.feed.put("guide_source", source=source)
 
     def state(self):
         d = jarvis.load_settings()
         return {"version": VERSION, "accent": self.accent, "accents": ACCENTS, "commands": COMMANDS,
                 "hotkey": self.hotkey, "activity": self.activity, "metrics": self.public_metrics(),
                 "wake": {"on": self.wake_enabled, "state": self.wake_state},
-                "switches": {"mute": self.muted, "voice_chat": self.voice_chat_enabled, "overlay": self.overlay_enabled,
+                "pilot": self.pilot.public(),
+                "switches": {"pilot": self.pilot.on, "mute": self.muted, "voice_chat": self.voice_chat_enabled, "overlay": self.overlay_enabled,
                              "startup": jarvis_v3.startup_enabled(jarvis), "offline": j4.is_offline_mode(),
-                             "coach": COACH.on, "session_spoken": self.session_spoken, "remote": REMOTE.server is not None},
-                "look_hotkey": self.look_hotkey, "coach_state": COACH.state, "update": self.updates.public(), "remote": self.remote_state(),
+                             "coach": COACH.on, "session_spoken": self.session_spoken, "remote": REMOTE.server is not None,
+                             "game_lookup": bool(d.get("game_lookup", True)),
+                             "greetings": self.presence.greetings, "living_orb": self.presence.living},
+                "mood": self.presence.mood,
+                "warnings": self.warnings.state(),
+                "coach_mode": COACH.mode, "look_hotkey": self.look_hotkey, "coach_state": COACH.state, "update": self.updates.public(), "remote": self.remote_state(),
                 "vision": jarvis.read_settings().get("vision_model") or jarvis_vision.DEFAULT_MODEL,
                 "steam": jarvis.STEAM_PROFILE, "weather": d.get("weather_location", ""),
                 "voice": {"microphone": jarvis.MICROPHONE, "level": float(d.get("wake_sensitivity", 0.55)),
@@ -228,6 +249,15 @@ class Hud(Engine):
 
     def switch(self, name, on):
         """Returns the switch's real position afterwards."""
+        if name == "pilot":
+            return self.set_pilot(on)
+        if name == "game_lookup":
+            jarvis.save_setting("game_lookup", bool(on))
+            if not on:
+                jarvis_lookup.cancel()
+            return bool(on)
+        if name in ("greetings", "living_orb"):
+            return self.presence.configure(name, on)
         if name == "offline":
             print(f"({j4.set_offline_mode(on)})")
             return j4.is_offline_mode()
@@ -262,6 +292,7 @@ class Api:
         self._started.set()
         return self._hud.state()
 
+    def warning(self, kind, value): return self._hud.call(self._hud.warnings.configure, kind, value)
     def state(self): return self._hud.call(self._hud.state)
     def events(self): return self._hud.feed.take()
     def send(self, text): return self._hud.call(self._hud.ask, str(text))
@@ -279,6 +310,23 @@ class Api:
     def save_voice(self, microphone, level, sound):
         return self._hud.call(self._hud.save_voice, microphone, level, sound)
 
+    # Game setups use the same manager in both windows and spoken commands.
+    def game_setups(self): return self._hud.setups.catalog()
+    def save_game_setup(self, setup):
+        try: return self._hud.call(self._hud.setups.save, setup)
+        except (ValueError, TypeError): return "Check the game, volume and coach choices, then try again."
+    def remove_game_setup(self, name): return self._hud.call(self._hud.setups.remove, str(name))
+    def try_game_setup(self, name): return self._hud.call(self._hud.setups.try_now, str(name))
+    def undo_game_setup(self): return self._hud.call(self._hud.setups.undo_try)
+    def coach_mode(self, name):
+        def save():
+            from jarvis_coach import MODES
+            if name not in MODES: return COACH.mode
+            COACH.set_mode(name)
+            jarvis.save_setting("coach_mode", name)
+            return COACH.mode
+        return self._hud.call(save)
+
     def microphones(self):
         try:
             return {"names": jarvis_v3.list_microphones(), "problem": ""}
@@ -290,6 +338,7 @@ class Api:
     def cancel_update(self): self._hud.updates.cancelled = True
     def update_page(self): webbrowser.open(jarvis_update.PAGE)
     def allow_fps(self): self._hud.call(self._hud.allow_fps)
+    def open_guide_source(self, url): return jarvis_lookup.open_source(url)
 
     # The AI model panel
     def models(self):

@@ -147,7 +147,7 @@ def test_ai_failure_reaches_the_orb(hud):
 
 def test_every_switch_reports_and_saves_its_position(hud):
     for name, key in (("wake", "wake_word_enabled"), ("voice_chat", "voice_chat_enabled"), ("overlay", "overlay"),
-                      ("offline", "offline_mode")):
+                      ("offline", "offline_mode"), ("game_lookup", "game_lookup")):
         for on in (False, True, False):
             assert hud.api.switch(name, on) is on
             assert jarvis.load_settings()[key] is on
@@ -233,7 +233,7 @@ def test_every_old_control_is_in_the_new_window():
     assert len(commands) == 14
     assert set(commands) <= {c for items in jarvis_hud.COMMANDS.values() for _, c in items}
     assert set(re.findall(r'data-switch="(\w+)"', HTML)) == {"wake", "mute", "voice_chat", "overlay", "startup", "offline",
-                                                              "coach", "session_spoken", "remote"}
+                                                              "coach", "session_spoken", "remote", "pilot", "game_lookup", "greetings", "living_orb"}
     assert set(re.findall(r'data-tab="([^"]+)"', HTML)) >= {"AI model", "Voice", "Controls"}
 
 
@@ -266,3 +266,25 @@ def test_missing_page_or_package_is_explained(monkeypatch):
     monkeypatch.setattr(jarvis_hud, "page", lambda: "/nowhere")
     with pytest.raises(jarvis_hud.Unavailable, match="ui folder"):
         jarvis_hud.run()
+
+
+def test_game_setups_real_bridge_and_metrics_dispatch(hud, monkeypatch):
+    from test_setups import Audio, Apps
+    from jarvis_coach import COACH
+    monkeypatch.setattr(COACH, "_run", lambda *a: None)
+    audio, apps = Audio(), Apps()
+    manager = hud.hud.setups
+    manager.audio, manager.apps = audio, apps
+    manager.identity = lambda s: {"name": s["game"], "exe": "roblox.exe", "lifetime": []} if s.get("game") else None
+    manager.alive = lambda i: False
+    assert "Saved" in hud.api.save_game_setup({"name": "Roblox", "volume": 33, "apps": ["Spotify"], "coach": "combat"})
+    assert hud.api.game_setups()["setups"]["roblox"]["volume"] == 33
+    hud.hud.q.put(("metrics", {}))
+    hud.hud.q.put(("metrics", {"game": "Roblox", "game_exe": "roblox.exe"}))
+    assert wait(lambda: COACH.on and audio.level == 33)
+    assert apps.launched == ["Spotify"]
+    hud.hud.q.put(("metrics", {}))
+    assert wait(lambda: not COACH.on and audio.level == 67)
+    assert hud.api.coach_mode("strategy") == "strategy"
+    assert hud.api.state()["coach_mode"] == "strategy"
+    assert "Removed" in hud.api.remove_game_setup("Roblox")

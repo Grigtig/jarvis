@@ -3,6 +3,7 @@
 Work happens on background threads, which only put items on `self.q`. The window's own thread
 drains it with `drain()`, so everything below the "view" line runs on that one thread.
 """
+import datetime
 import queue
 import sys
 import threading
@@ -12,10 +13,15 @@ import jarvis
 import jarvis4_core as j4
 import jarvis_ai
 import jarvis_sessions
+import jarvis_setups
 import jarvis_update
 import jarvis_v3
 import jarvis_vision
-from jarvis_coach import COACH
+import jarvis_pilot
+import jarvis_presence
+import jarvis_warnings
+import jarvis_lookup
+from jarvis_coach import COACH, MODES
 from jarvis_remote import REMOTE
 
 VERSION = jarvis_update.installed_version()
@@ -62,6 +68,7 @@ class Pipe:
 class Engine:
     def __init__(self):
         self.q, self.busy, self.block = queue.Queue(), False, "jarvis"
+        self.pilot = jarvis_pilot.Pilot(changed=lambda: self.q.put(("call", self.show_pilot)), notice=lambda text: self.q.put(("alert", text, True)))
         self.listening, self.hk, self.hotkey = False, None, jarvis.HOTKEY
         self.thinking = False               # the AI is working, as opposed to a built-in command
         self.muted = False
@@ -88,11 +95,17 @@ class Engine:
         self.overlay_enabled = bool(settings.get("overlay", True))
         self.look_hotkey = settings.get("look_hotkey", "f8")
         self.session_spoken = bool(settings.get("session_spoken", True))
+        self.warnings = jarvis_warnings.Warnings(settings, changed=lambda state: self.q.put(("warning_settings", state)))
+        self.presence = jarvis_presence.Presence(settings, changed=lambda mood: self.show_mood(mood))
         self.tracker = jarvis_sessions.Tracker(on_end=lambda session: self.q.put(("session", session)))
         COACH.set(False)  # it only ever starts when asked
         COACH.say, COACH.busy, COACH.tell = self.coach_say, self.is_busy, print_line
         COACH.changed = lambda: self.q.put(("call", self.show_coach))
-        jarvis_vision.ON_LOOK = lambda look: self.q.put(("call", lambda: self.show_look(look)))
+        jarvis_vision.ON_LOOK = lambda look: self.q.put(("call", lambda: (self.warnings.saw(look), self.show_look(look))))
+        COACH.set_mode(settings.get("coach_mode") if isinstance(settings.get("coach_mode"), str) and settings["coach_mode"] in MODES else "general")
+        self.setups = jarvis_setups.Manager(jarvis, tell=lambda text: self.q.put(("alert", text, True)))
+        jarvis_setups.MANAGER = self.setups
+        jarvis_lookup.ON_SOURCE = lambda source: self.q.put(("call", lambda: getattr(self, "show_source", lambda s: None)(source)))
         REMOTE.ask = lambda text, run: self.call(self.ask, text, run)
         REMOTE.status = lambda: {"activity": self.doing()}
         REMOTE.changed = lambda: self.q.put(("call", self.show_remote))
@@ -126,7 +139,8 @@ class Engine:
 
         def hello():
             jarvis.warm_mic()
-            jarvis.say(f"Systems online. JARVIS {VERSION} is ready.")
+            jarvis.say(self.presence.hello(VERSION, jarvis.read_settings().get("greeted_day")))
+            jarvis.save_setting("greeted_day", datetime.date.today().isoformat())
             issue = jarvis_ai.problem(jarvis.OLLAMA_MODEL)
             print(f"({issue})" if issue else f"(AI: {jarvis.OLLAMA_MODEL}, running on this PC)")
         self.run(hello)
@@ -143,6 +157,8 @@ class Engine:
     def show_alert(self): pass
     def show_look(self, look): pass               # he looked at the screen
     def show_coach(self): pass                    # Live Coach changed
+    def show_warning_settings(self, state): pass   # warning voice/settings changes
+    def show_mood(self, mood): pass               # awake, resting or hot
     def show_remote(self): pass                   # the phone remote or its phones changed
     def show_update(self):                        # self.updates changed
         u = self.updates
@@ -199,9 +215,30 @@ class Engine:
             raise box["error"]
         return box.get("value")
 
+    def show_pilot(self):
+        state = self.pilot.public()
+        if state["on"]:
+            self.show_overlay("msg", "Moving. Move your mouse to cancel this action. Escape turns pilot mode off." if state["moving"] else "Apps only. Move your mouse freely between requests.")
+        else:
+            self.show_overlay("msg", "Pilot mode off.")
+            self.fade_overlay()
+
+    def set_pilot(self, on):
+        was_on = self.pilot.on
+        result = self.pilot.set(bool(on))
+        if on and not result:
+            print("(" + (self.pilot.last_error or "Pilot mode needs Windows and access to your mouse.") + ")")
+        if on and not was_on and result and self.pilot.speech_note:
+            self.q.put(("alert", self.pilot.speech_note, True))
+        return result
+
     def ask(self, text, run=None):
         """Something typed. Returns False when JARVIS is busy, so the sender can keep it."""
         text = text.strip()
+        if run is None and text.lower().strip(" .!?") in ("stop", "pilot mode off", "pilot off", "stop pilot") and getattr(self, "pilot", None) and self.pilot.on:
+            self.pilot.stop()
+            jarvis.STOP_SPEAKING.set()
+            return True
         if not text or self.busy:
             return False
         self.run(lambda: self.command(text, run=run))
@@ -217,7 +254,17 @@ class Engine:
 
     def command(self, text, overlay=False, run=None):
         print(f"You: {text}")
-        res = (run or jarvis.handle)(text)
+        # Only direct desktop text/microphone input enters the pilot router.
+        # Remote, plugins, routines, coaching and AI replies keep the existing router.
+        token = jarvis_pilot.LOCAL_INPUT.set(run is None)
+        try:
+            pilot = getattr(self, "pilot", None)
+            answer = pilot.handle(text) if run is None and pilot else None
+            warnings = self.call(self.warnings.handle, text, self.metrics_snapshot) if answer is None and getattr(self, "warnings", None) else None
+            presence = self.call(self.presence.handle, text, self.metrics_snapshot, self.warnings.heat_limit) if answer is None and not warnings and getattr(self, "presence", None) else None
+            res = (answer, answer) if answer is not None else warnings or presence or (run or jarvis.handle)(text)
+        finally:
+            jarvis_pilot.LOCAL_INPUT.reset(token)
         if res is None:
             jarvis.say("Goodbye.")
             self.q.put(("quit",))
@@ -246,6 +293,10 @@ class Engine:
 
     def toggle_mic(self):
         """Hotkey / Speak button: start listening, or cancel if already listening."""
+        if jarvis_lookup.ACTIVE.is_set():
+            jarvis_lookup.cancel()
+            jarvis.STOP_SPEAKING.set()
+            return
         if self.recording.is_set():
             jarvis.CANCEL.set()
         else:
@@ -308,6 +359,8 @@ class Engine:
             self.toggle_mic()
 
     def mic(self, max_wait=15):
+        if self.pilot.on and self.pilot.active:
+            self.pilot.stop()  # the wake word/hotkey never waits behind a moving mouse
         if self.busy:
             self.listen_pending = True  # dispatch() starts it as soon as JARVIS is free
             return
@@ -594,10 +647,11 @@ class Engine:
             print(f"(system tray unavailable: {e})")
 
     def exit_app(self):
+        self.pilot.close()
         jarvis.STOP_SPEAKING.set()
         jarvis.CANCEL.set()
         self.tracker.on_end = lambda session: None
-        for stop in (lambda: COACH.set(False), self.tracker.finish, lambda: self.wake_listener and self.wake_listener.stop(), jarvis_v3.stop_monitor,
+        for stop in (self.setups.close, lambda: COACH.set(False), self.tracker.finish, lambda: self.wake_listener and self.wake_listener.stop(), jarvis_v3.stop_monitor,
                      j4.stop_smart_monitor, REMOTE.stop, lambda: self.tray_icon and self.tray_icon.stop()):
             try:
                 stop()
@@ -639,6 +693,8 @@ class Engine:
             self.busy = self.thinking = False
             self.show_busy()
             self.fade_overlay()
+            if getattr(self, "pilot", None) and self.pilot.on:
+                self.show_pilot()
             waiting, self.waiting_answer = self.waiting_answer, None
             if waiting and self.answer(*waiting):
                 pass
@@ -663,6 +719,11 @@ class Engine:
             self.metrics_snapshot = args[0]
             self.show_metrics(args[0])
             self.tracker.feed(args[0])
+            self.warnings.deliver(self, args[0])
+            self.presence.deliver(self, args[0])
+            self.setups.feed(args[0])
+        elif kind == "warning_settings":
+            self.show_warning_settings(args[0])
         elif kind == "session":
             self.give_report(args[0])
         elif kind == "coach_says":

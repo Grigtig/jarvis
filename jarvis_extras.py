@@ -10,6 +10,8 @@ import threading
 import time
 from pathlib import Path
 
+import jarvis_games
+
 jv = None  # the jarvis module; set by jarvis.handle() and the window
 OS = platform.system()
 TIMERS = []
@@ -288,7 +290,7 @@ def library_stats():
             name = re.search(r'"name"\s+"([^"]+)"', text)
             appid = re.search(r'"appid"\s+"(\d+)"', text)
             last = re.search(r'"LastPlayed"\s+"(\d+)"', text)
-            if name and appid and not SKIP_GAMES.search(name.group(1)):
+            if name and appid and not SKIP_GAMES.search(name.group(1)) and not jarvis_games.is_tool(name.group(1)):
                 out.append({"name": name.group(1), "appid": appid.group(1), "last": int(last.group(1)) if last else 0})
     return out
 

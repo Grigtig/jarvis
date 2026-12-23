@@ -28,6 +28,18 @@ HELPERS = re.compile(r"crash|easyanticheat|battleye|beservice|gamelaunchhelper|s
 SHARED = {"game.exe", "start.exe", "play.exe", "client.exe", "main.exe", "app.exe", "win64.exe", "shipping.exe"}
 
 
+# Steam sells these too, but nobody plays them. Wallpaper Engine even runs all day behind everything else.
+TOOLS = {"wallpaper engine", "lossless scaling", "soundpad", "steamvr", "aseprite", "blender", "3dmark", "obs studio"}
+TOOL_PROGRAMS = re.compile(r"^(web|edge)?wallpaper(service)?(32|64)(_c)?\.exe$", re.I)
+
+
+def is_tool(name="", program="", path=""):
+    """Is this a program that Steam lists next to the games? Judged by its Steam name, its file or its folder."""
+    folder = re.search(r"[\\/]steamapps[\\/]common[\\/]([^\\/]+)", str(path or ""), re.I)
+    names = [name] + ([folder.group(1)] if folder else [])
+    return any(n.replace("_", " ").strip().lower() in TOOLS for n in names) or bool(TOOL_PROGRAMS.search(program))
+
+
 def flat(path):
     return str(path or "").replace("/", "\\").rstrip("\\").lower()
 

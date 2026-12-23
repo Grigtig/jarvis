@@ -399,8 +399,10 @@ try:
 except Exception:
     jarvis_v3 = None
 import jarvis_coach
+import jarvis_setups
 import jarvis_sessions
 import jarvis_vision
+import jarvis_lookup
 jarvis_vision.jv = sys.modules[__name__]
 SYSTEM = (
     "You are JARVIS, a calm, witty, polite British AI butler living on the user's gaming PC. "
@@ -690,7 +692,7 @@ def launch(query):
 
 
 def list_games():
-    games = [(n.title(), "Steam") for n in installed_games()] + [(g["name"], g["store"]) for g in jarvis_games.games()]
+    games = [(n.title(), "Steam") for n in installed_games() if not jarvis_games.is_tool(n)] + [(g["name"], g["store"]) for g in jarvis_games.games()]
     if not games:
         return "I couldn't find any installed games."
     return "Installed games:\n  - " + "\n  - ".join(f"{n} ({store})" for n, store in sorted(games, key=lambda g: g[0].lower()))
@@ -914,7 +916,7 @@ def handle(cmd):
     answer = answer_question(c)
     if answer is not None:
         return answer, answer
-    for part in (jarvis_coach, jarvis_sessions, jarvis_vision):
+    for part in (jarvis_setups, jarvis_lookup, jarvis_coach, jarvis_sessions, jarvis_vision):
         answer = part.handle(c, cmd)
         if answer is not None:
             return answer

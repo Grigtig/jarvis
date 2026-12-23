@@ -115,3 +115,48 @@ def test_games_start_through_their_store(library, monkeypatch):
     assert jarvis.handle("play deep rock")[0] == "Launching Deep Rock Galactic through Xbox."
     assert jarvis.handle("play elden ring")[0] == "Launching Elden Ring through Steam."
     assert [o.split(":")[0] for o in opened] == ["com.epicgames.launcher", "shell", "steam"]
+
+
+@pytest.fixture
+def steam(tmp_path, monkeypatch):
+    """A Steam folder with Wallpaper Engine and a game, and a way to say which programs run."""
+    apps = tmp_path / "Steam" / "steamapps"
+    apps.mkdir(parents=True)
+    for number, name, folder in (("431960", "Wallpaper Engine", "wallpaper_engine"), ("1245620", "ELDEN RING", "ELDEN RING")):
+        (apps / f"appmanifest_{number}.acf").write_text(f'"appid" "{number}"\n"name" "{name}"\n"installdir" "{folder}"\n"LastPlayed" "1700000000"')
+    monkeypatch.setattr(jarvis, "steam_libraries", lambda: [tmp_path / "Steam"])
+    monkeypatch.setattr(jg, "games", lambda: [])
+
+    def run(*programs):
+        found = [types.SimpleNamespace(info={"name": p.split("/")[-1], "exe": str(apps / "common" / p) if "/" in p else "",
+                                             "memory_info": types.SimpleNamespace(rss=size)}) for p, size in programs]
+        monkeypatch.setattr(jarvis_v3.psutil, "process_iter", lambda attrs: found)
+        return jarvis_v3.detect_game(jarvis)
+    return run
+
+
+@pytest.mark.parametrize("program", ["wallpaper64.exe", "webwallpaper32.exe", "wallpaperservice32_c.exe", "ui32.exe",
+                                     "projects/myprojects/city/city.exe"])
+def test_wallpaper_engine_is_not_a_game(steam, program):
+    assert steam((f"wallpaper_engine/{program}", 900)) is None
+    found = steam((f"wallpaper_engine/{program}", 900), ("ELDEN RING/Game/eldenring.exe", 5))
+    assert found["name"] == "ELDEN RING"  # even when the wallpaper uses more memory
+
+
+def test_wallpaper_engine_without_a_path(steam):
+    assert steam(("webwallpaper32.exe", 900)) is None  # Windows can hide where a program is
+
+
+def test_wallpaper_engine_is_not_listed_or_picked_but_still_opens(steam, monkeypatch):
+    import jarvis_extras
+    opened = []
+    monkeypatch.setattr(jarvis, "open_target", opened.append)
+    assert "Wallpaper" not in jarvis.list_games() and "Elden Ring" in jarvis.list_games()
+    assert [g["name"] for g in jarvis_extras.library_stats()] == ["ELDEN RING"]
+    assert "Wallpaper" not in jarvis_v3.ai_context(jarvis, "what should I play")
+    jarvis.launch("wallpaper engine")
+    assert opened == ["steam://rungameid/431960"]
+
+
+def test_a_game_with_wallpaper_in_its_name_still_counts(steam):
+    assert steam(("Wallpaper Story/wallpaperstory.exe", 5))["exe"] == "wallpaperstory.exe"
