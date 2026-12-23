@@ -3,7 +3,8 @@
  * Copyright 2026 Nitish. Licensed under the Apache License 2.0: see third_party/OpenUltron-LICENSE.txt
  * and third_party/OpenUltron-NOTICE.txt.
  *
- * Changed for JARVIS: compiled from frontend/src/lib/neuralOrb.ts and orbStates.ts to plain JavaScript.
+ * Changed for JARVIS: compiled from frontend/src/lib/neuralOrb.ts and orbStates.ts to plain JavaScript,
+ * and refuses to draw without a graphics card, so that JARVIS shows its simple orb there.
  */
 var OrbLib = (() => {
   var __defProp = Object.defineProperty;

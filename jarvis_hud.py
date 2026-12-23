@@ -385,6 +385,8 @@ def run(gui=None):
             hud.closing = False
             started_set()
         started.set = on_started
+        if jarvis_update.test_address():  # lets the Windows build's test click in this window
+            webview.settings["REMOTE_DEBUGGING_PORT"] = 9222
         webview.start(supervise, gui=gui)
     except Exception as e:
         raise fallback(f"Reason: {type(e).__name__}: {e}")

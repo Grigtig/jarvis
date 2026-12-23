@@ -56,10 +56,15 @@ def is_installed():
     return bool(getattr(sys, "frozen", False)) and (app_folder().parent / "unins000.exe").is_file()
 
 
+def test_address():
+    """Set only by the Windows build's own test, and only ever an address on this PC."""
+    test = os.environ.get("JARVIS_UPDATE_TEST", "")
+    return test if re.fullmatch(r"http://127\.0\.0\.1:\d+", test) else ""
+
+
 def addresses(version=None, file=None):
     """Where the news about the newest version is, or one version's installer."""
-    test = os.environ.get("JARVIS_UPDATE_TEST", "")
-    if re.fullmatch(r"http://127\.0\.0\.1:\d+", test):  # the Windows build's own test; this PC only
+    if test := test_address():
         return f"{test}/{file or 'latest.json'}"
     base = f"https://github.com/{REPO}/releases"
     return f"{base}/download/v{version}/{file}" if file else f"{base}/latest/download/latest.json"

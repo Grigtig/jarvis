@@ -134,6 +134,8 @@ class Window:
     def __enter__(self):
         self.play = sync_playwright().start()
         self.browser = wait(lambda: self.play.chromium.connect_over_cdp("http://127.0.0.1:9222"), 60)
+        if not self.browser:
+            raise RuntimeError("JARVIS is open, but the test can't reach its window")
         self.page = wait(lambda: next(p for c in self.browser.contexts for p in c.pages if "index.html" in p.url), 30)
         self.page.locator("#open-settings").wait_for(timeout=30000)
         return self.page
@@ -170,7 +172,6 @@ def main():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     os.environ["JARVIS_UPDATE_TEST"] = f"http://127.0.0.1:{server.server_port}"
-    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=9222"
 
     # settings left by JARVIS 6.0, run with Python and started with Windows
     DATA.mkdir(parents=True, exist_ok=True)
