@@ -26,6 +26,7 @@ binaries = []
 hiddenimports = ['keyboard', 'PIL', 'pyaudio', 'winreg', 'clr', 'jarvis4_core', 'jarvis_ai', 'jarvis_apps', 'jarvis_coach', 'jarvis_engine',
                  'jarvis_extras', 'jarvis_games', 'jarvis_hud', 'jarvis_overlay', 'jarvis_remote', 'jarvis_sessions', 'jarvis_single',
                  'jarvis_setups', 'jarvis_update', 'jarvis_vision', 'jarvis_warnings', 'jarvis_lookup', 'paho.mqtt.publish']
+hiddenimports += ['jarvis_pilot']
 missing = []
 for package in ['edge_tts', 'speech_recognition', 'pygame', 'pystray', 'sounddevice', 'openwakeword', 'onnxruntime',
                 'psutil', 'webview', 'pythonnet', 'clr_loader', 'pytesseract', 'winotify', 'paho', 'obsws_python']:

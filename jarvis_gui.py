@@ -232,6 +232,7 @@ class App(Engine):
             pass
 
     def on_close(self):
+        self.pilot.stop()
         if self.tray_icon:
             self.root.withdraw()
             print("(JARVIS is still running in the system tray. Use Exit to close it.)")
@@ -432,10 +433,16 @@ class App(Engine):
         self.show_card("game", jarvis_v3.game_context(jarvis))
         self.show_busy()
 
+    def show_pilot(self):
+        super().show_pilot()
+        self.show_busy()
+
     def show_busy(self):
         game = self.metrics_snapshot.get("game")
         self.status.config(text="LISTENING..." if self.listening else "THINKING..." if self.thinking else
                            "WORKING..." if self.busy else "PLAYING: " + game[:22] if game else "ONLINE")
+        if self.pilot.on:
+            self.status.config(text="PILOT MOVING" if self.pilot.moving else "PILOT MODE ON")
         self.mic_btn.config(text="\U0001F6D1 Stop listening" if self.listening else f"\U0001F3A4 Speak ({self.hotkey})")
 
     show_hotkey = show_busy
@@ -444,7 +451,7 @@ class App(Engine):
         self.root.bell()
 
     def show_overlay(self, state, text):
-        self.overlay.show(state, text)
+        self.overlay.show(state, ("Pilot mode on. " if self.pilot.on else "") + text)
 
     def fade_overlay(self):
         self.overlay.fade()

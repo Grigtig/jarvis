@@ -16,6 +16,7 @@ import jarvis_setups
 import jarvis_update
 import jarvis_v3
 import jarvis_vision
+import jarvis_pilot
 import jarvis_warnings
 import jarvis_lookup
 from jarvis_coach import COACH, MODES
@@ -65,6 +66,7 @@ class Pipe:
 class Engine:
     def __init__(self):
         self.q, self.busy, self.block = queue.Queue(), False, "jarvis"
+        self.pilot = jarvis_pilot.Pilot(changed=lambda: self.q.put(("call", self.show_pilot)), notice=lambda text: self.q.put(("alert", text, True)))
         self.listening, self.hk, self.hotkey = False, None, jarvis.HOTKEY
         self.thinking = False               # the AI is working, as opposed to a built-in command
         self.muted = False
@@ -208,9 +210,30 @@ class Engine:
             raise box["error"]
         return box.get("value")
 
+    def show_pilot(self):
+        state = self.pilot.public()
+        if state["on"]:
+            self.show_overlay("msg", "Moving. Move your mouse to cancel this action. Escape turns pilot mode off." if state["moving"] else "Apps only. Move your mouse freely between requests.")
+        else:
+            self.show_overlay("msg", "Pilot mode off.")
+            self.fade_overlay()
+
+    def set_pilot(self, on):
+        was_on = self.pilot.on
+        result = self.pilot.set(bool(on))
+        if on and not result:
+            print("(" + (self.pilot.last_error or "Pilot mode needs Windows and access to your mouse.") + ")")
+        if on and not was_on and result and self.pilot.speech_note:
+            self.q.put(("alert", self.pilot.speech_note, True))
+        return result
+
     def ask(self, text, run=None):
         """Something typed. Returns False when JARVIS is busy, so the sender can keep it."""
         text = text.strip()
+        if run is None and text.lower().strip(" .!?") in ("stop", "pilot mode off", "pilot off", "stop pilot") and getattr(self, "pilot", None) and self.pilot.on:
+            self.pilot.stop()
+            jarvis.STOP_SPEAKING.set()
+            return True
         if not text or self.busy:
             return False
         self.run(lambda: self.command(text, run=run))
@@ -226,7 +249,16 @@ class Engine:
 
     def command(self, text, overlay=False, run=None):
         print(f"You: {text}")
-        res = self.call(self.warnings.handle, text, self.metrics_snapshot) or (run or jarvis.handle)(text)
+        # Only direct desktop text/microphone input enters the pilot router.
+        # Remote, plugins, routines, coaching and AI replies keep the existing router.
+        token = jarvis_pilot.LOCAL_INPUT.set(run is None)
+        try:
+            pilot = getattr(self, "pilot", None)
+            answer = pilot.handle(text) if run is None and pilot else None
+            warnings = self.call(self.warnings.handle, text, self.metrics_snapshot) if answer is None and getattr(self, "warnings", None) else None
+            res = (answer, answer) if answer is not None else warnings or (run or jarvis.handle)(text)
+        finally:
+            jarvis_pilot.LOCAL_INPUT.reset(token)
         if res is None:
             jarvis.say("Goodbye.")
             self.q.put(("quit",))
@@ -321,6 +353,8 @@ class Engine:
             self.toggle_mic()
 
     def mic(self, max_wait=15):
+        if self.pilot.on and self.pilot.active:
+            self.pilot.stop()  # the wake word/hotkey never waits behind a moving mouse
         if self.busy:
             self.listen_pending = True  # dispatch() starts it as soon as JARVIS is free
             return
@@ -607,6 +641,7 @@ class Engine:
             print(f"(system tray unavailable: {e})")
 
     def exit_app(self):
+        self.pilot.close()
         jarvis.STOP_SPEAKING.set()
         jarvis.CANCEL.set()
         self.tracker.on_end = lambda session: None
@@ -652,6 +687,8 @@ class Engine:
             self.busy = self.thinking = False
             self.show_busy()
             self.fade_overlay()
+            if getattr(self, "pilot", None) and self.pilot.on:
+                self.show_pilot()
             waiting, self.waiting_answer = self.waiting_answer, None
             if waiting and self.answer(*waiting):
                 pass
