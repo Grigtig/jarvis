@@ -1,1 +1,1 @@
-- Move the pop-up: open Settings, Controls and press "Move the pop-up". Drag it anywhere, also to another screen, and it stays there. "Put it back" returns it to the top middle.
+- Phone pairing scanner: open the phone page, tap Scan pairing code and take a picture of the PC code. The QR is decoded only on the phone; no photo uploads or AI analysis. Native camera capture, not live preview on local HTTP.
