@@ -1,10 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Build JARVIS 4.2.1
+title Build JARVIS 5.0
 
 echo ======================================================
-echo              BUILDING JARVIS 4.2.1 EXE
+echo              BUILDING JARVIS 5.0 EXE
 echo ======================================================
 where python >nul 2>nul
 if errorlevel 1 (
@@ -40,6 +40,11 @@ echo Cleaning previous build files...
 if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
 
+if not exist "%~dp0ui\index.html" (
+  echo The ui folder is missing. Extract the whole ZIP again, then rerun this file.
+  pause
+  exit /b 1
+)
 if not exist "%~dp0models\hey_jarvis_v0.1.onnx" (
   echo The models folder is missing. Extract the whole ZIP again, then rerun this file.
   pause
@@ -61,6 +66,10 @@ echo.
 echo Compiling JARVIS.exe. This may take several minutes...
 python -m PyInstaller --noconfirm --clean --onefile --windowed --name Jarvis --specpath build %ICON_ARGS% ^
   --add-data "%~dp0models;models" ^
+  --add-data "%~dp0ui;ui" ^
+  --collect-all webview ^
+  --collect-all pythonnet ^
+  --collect-all clr_loader ^
   --collect-all speech_recognition ^
   --collect-all edge_tts ^
   --collect-all pygame ^
@@ -78,6 +87,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name Jarvis --s
   %PAUDIO_HIDDEN% ^
   --hidden-import jarvis4_core ^
   --hidden-import jarvis_ai ^
+  --hidden-import clr ^
   --hidden-import winreg ^
   jarvis_gui.py
 if errorlevel 1 (
@@ -96,7 +106,7 @@ if errorlevel 1 (
 
 echo.
 echo Creating desktop shortcut...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\JARVIS 4.2.1.lnk'); $s.TargetPath='%~dp0Jarvis.exe'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0Jarvis.exe'; $s.Save()" >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\JARVIS 5.0.lnk'); $s.TargetPath='%~dp0Jarvis.exe'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0Jarvis.exe'; $s.Save()" >nul 2>nul
 
 echo.
 echo BUILD COMPLETE!

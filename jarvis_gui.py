@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""JARVIS - dashboard interface. Uses jarvis.py as its brain (keep both files together)."""
-import json
+"""Starts JARVIS. Also holds the classic window, used with --classic or if the new one can't start."""
 import os
 import queue
 import sys
 import threading
-import time
 import math
 import tkinter as tk
 import webbrowser
@@ -14,87 +12,17 @@ from tkinter import scrolledtext, simpledialog, ttk
 import jarvis
 import jarvis_ai
 import jarvis_v3
-import jarvis4_core as j4
+from jarvis_engine import Engine, VERSION, format_card
+from jarvis_overlay import Overlay
 
-ORIG_SPEAK = jarvis.speak
 BG, SIDE, PANEL, EDGE = "#0a0f1a", "#070b14", "#111a2b", "#1e2d45"
 CYAN, TEXT, DIM, GOLD = "#00d4ff", "#cfe8ff", "#5d7a99", "#ffb703"
 
 
-def format_card(text):
-    """Turns a spoken-style reply into tidy card text (drops the heading, uses bullets)."""
-    lines = text.splitlines()
-    if len(lines) > 1 and lines[0].rstrip().endswith(":"):
-        lines = lines[1:]
-    out = []
-    for line in lines:
-        s = line.strip()
-        out.append("\u2022 " + s[2:].strip() if s.startswith("- ") else s)
-    return "\n".join(out)
-
-
-def short(text, lines=8, chars=420):
-    """Trims a reply to fit the small in-game overlay."""
-    s = "\n".join(format_card(text).splitlines()[:lines])
-    return s if len(s) <= chars else s[:chars - 1] + "\u2026"
-
-
-def no_activate(win):
-    """Windows: stop the overlay from taking keyboard focus away from your game."""
-    try:
-        import ctypes
-        win.update_idletasks()
-        user32 = ctypes.windll.user32
-        hwnd = user32.GetParent(win.winfo_id()) or win.winfo_id()
-        style = user32.GetWindowLongW(hwnd, -20)
-        user32.SetWindowLongW(hwnd, -20, style | 0x08000000 | 0x00000080)  # NOACTIVATE + TOOLWINDOW
-    except Exception:
-        pass
-
-
-class Pipe:
-    """Catches print() output from jarvis.py and sends it to the chat panel."""
-    def __init__(self, q):
-        self.q, self.buf = q, ""
-
-    def write(self, s):
-        self.buf += s
-        while "\n" in self.buf:
-            line, self.buf = self.buf.split("\n", 1)
-            if line.strip():
-                self.q.put(line)
-
-    def flush(self):
-        pass
-
-
-class App:
-    def __init__(self, root):
-        self.root, self.q, self.busy, self.block = root, queue.Queue(), False, "jarvis"
-        self.listening, self.hk, self.hotkey, self.pulse = False, None, jarvis.HOTKEY, 0
-        self.tray_icon = None
-        self.wake_listener = None
-        self.wake_enabled = False
-        self.voice_chat_enabled = False
-        self.recording = threading.Event()  # set while a command is being recorded
-        self.listen_pending = False         # asked to listen while busy: listen when free
-        self.last_hotkey = 0.0
-        self.last_wake_message = ""
-        self.metrics_snapshot = {}
-        sys.stdout = sys.stderr = Pipe(self.q)
-        jarvis.load_settings()
-        self.hotkey = jarvis.HOTKEY
-        if not jarvis.load_settings().get("wake_word_v41"):
-            # The wake word could never start before 4.1, so an old "off" was not a real choice.
-            jarvis.save_setting("wake_word_enabled", True)
-            jarvis.save_setting("wake_word_v41", True)
-        try:
-            import jarvis_extras
-            jarvis_extras.jv = jarvis
-            jarvis_extras.ALERT = lambda message, speak=True: self.q.put(("alert", message, speak))
-        except Exception:
-            pass
-
+class App(Engine):
+    def __init__(self, root, note=""):
+        self.root, self.pulse = root, 0
+        super().__init__()
         root.title("J.A.R.V.I.S")
         root.geometry("1180x760")
         root.minsize(1040, 690)
@@ -105,32 +33,16 @@ class App:
         self.build_sidebar()
         self.build_center()
         self.build_chat()
-        self.ov_visible, self.ov_after = False, None
-        self.build_overlay()
-        self.setup_tray()
-        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
-
-        self.bind_hotkey(self.hotkey)
+        self.overlay = Overlay(root, CYAN)
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.bind("<F2>", lambda e: self.toggle_mic())
         self.poll()
         self.animate()
-        self.refresh_all()
-        jarvis_v3.start_monitor(jarvis, callback=lambda snap: self.q.put(("metrics", snap)), interval=2.0)
-        j4.start_smart_monitor(30)
-        settings = jarvis.load_settings()
-        self.wake_enabled = bool(settings.get("wake_word_enabled", False))
-        self.voice_chat_enabled = bool(settings.get("voice_chat_enabled", False))
-        if self.wake_enabled:
-            self.start_wake_word()
-
-        def hello():
-            jarvis.warm_mic()
-            jarvis.say("Systems online. JARVIS 4.2.1 is ready.")
-            issue = jarvis_ai.problem(jarvis.OLLAMA_MODEL)
-            print(f"({issue})" if issue else f"(AI: {jarvis.OLLAMA_MODEL}, running on this PC)")
-        self.run(hello)
+        if note:
+            print(f"({note})")
+        self.start()
         if "--autostart" in sys.argv and self.tray_icon:
-            self.root.after(500, self.root.withdraw)
+            root.after(500, root.withdraw)
 
     # ---------------------------------------------------------------- layout
     def flat(self, parent, text, cmd, fg=CYAN, bg=PANEL, anchor="center", slim=False, **kw):
@@ -156,20 +68,20 @@ class App:
         self.flat(bottom, "Settings", self.settings, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
         self.flat(bottom, "Hotkey", self.change_hotkey, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
         self.flat(bottom, "Voice", self.voice_settings, fg=DIM, bg=SIDE, anchor="w", slim=True).pack(fill="x", padx=6)
-        self.overlay_on = tk.BooleanVar(value=jarvis.load_settings().get("overlay", True))
-        tk.Checkbutton(bottom, text="Game overlay", variable=self.overlay_on, command=self.save_overlay, bg=SIDE,
+        self.overlay_on = tk.BooleanVar(value=self.overlay_enabled)
+        tk.Checkbutton(bottom, text="Game overlay", variable=self.overlay_on, command=self.toggle_overlay, bg=SIDE,
                        fg=DIM, selectcolor=PANEL, activebackground=SIDE, activeforeground=CYAN,
                        font=("Consolas", 10)).pack(anchor="w", padx=10)
         self.mute = tk.BooleanVar()
-        tk.Checkbutton(bottom, text="Mute voice", variable=self.mute, command=self.toggle_mute, bg=SIDE, fg=DIM,
+        tk.Checkbutton(bottom, text="Mute voice", variable=self.mute, command=lambda: self.set_mute(self.mute.get()), bg=SIDE, fg=DIM,
                        selectcolor=PANEL, activebackground=SIDE, activeforeground=CYAN,
                        font=("Consolas", 10)).pack(anchor="w", padx=10)
-        self.wake_var = tk.BooleanVar(value=bool(jarvis.load_settings().get("wake_word_enabled", False)))
+        self.wake_var = tk.BooleanVar(value=self.wake_enabled)
         self.wake_box = tk.Checkbutton(bottom, text="Hey Jarvis", variable=self.wake_var, command=self.toggle_wake_word, bg=SIDE,
                        fg=DIM, selectcolor=PANEL, activebackground=SIDE, activeforeground=CYAN,
                        font=("Consolas", 10))
         self.wake_box.pack(anchor="w", padx=10)
-        self.voice_chat_var = tk.BooleanVar(value=bool(jarvis.load_settings().get("voice_chat_enabled", False)))
+        self.voice_chat_var = tk.BooleanVar(value=self.voice_chat_enabled)
         tk.Checkbutton(bottom, text="Voice chat", variable=self.voice_chat_var, command=self.toggle_voice_chat,
                        bg=SIDE, fg=DIM, selectcolor=PANEL, activebackground=SIDE, activeforeground=CYAN,
                        font=("Consolas", 10)).pack(anchor="w", padx=10)
@@ -194,7 +106,7 @@ class App:
         self.dot = tk.Canvas(head, width=22, height=22, bg=BG, highlightthickness=0)
         self.dot.pack(side="left")
         self.dot.create_oval(3, 3, 19, 19, outline=CYAN, width=2, tags="dot")
-        tk.Label(head, text="JARVIS 4.2.1  /  COMMAND CENTRE", bg=BG, fg=TEXT,
+        tk.Label(head, text=f"JARVIS {VERSION}  /  COMMAND CENTRE", bg=BG, fg=TEXT,
                  font=("Consolas", 14, "bold")).pack(side="left", padx=8)
         self.avatar = tk.Canvas(head, width=74, height=74, bg=BG, highlightthickness=0)
         self.avatar.pack(side="left", padx=14)
@@ -207,12 +119,9 @@ class App:
         self.status.pack(side="right")
 
         self.cards = {}
-        self.sources = {
-            "news": lambda: jarvis.get_news(5), "deals": lambda: jarvis.get_deals(5),
-            "trending": lambda: jarvis.get_trending(5), "wish": lambda: jarvis.get_wishlist_deals(5),
-            "system": lambda: (jarvis_v3.dashboard_text(), jarvis_v3.dashboard_text()),
-            "game": lambda: (jarvis_v3.game_context(jarvis), jarvis_v3.game_context(jarvis)),
-            "weather": lambda: ((lambda w: ("Weather\n" + w, w))(jarvis_v3.weather(jarvis.load_settings().get("weather_location", ""))))}
+        self.sources.update(
+            system=lambda: (jarvis_v3.dashboard_text(),) * 2,
+            game=lambda: (jarvis_v3.game_context(jarvis),) * 2)
         layout = [("news", "Gaming headlines", 1, 0, 2), ("deals", "Steam deals", 2, 0, 1),
                   ("trending", "Trending games", 2, 1, 1), ("wish", "Wishlist on sale", 3, 0, 2),
                   ("system", "Live system telemetry", 4, 0, 1), ("game", "Detected game / coach", 4, 1, 1),
@@ -257,23 +166,12 @@ class App:
         self.mic_btn.grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 10))
 
     # ---------------------------------------------------------------- cards
-    def refresh(self, key):
-        self.set_card(key, "Loading...")
-
-        def job():
-            try:
-                text = self.sources[key]()[0]
-            except Exception:
-                text = "Couldn't load this right now."
-            self.q.put(("card", key, text))
-        threading.Thread(target=job, daemon=True).start()
-
     def refresh_all(self):
         for key in self.cards:
             self.refresh(key)
         self.root.after(600000, self.refresh_all)  # every 10 minutes
 
-    def set_card(self, key, text):
+    def show_card(self, key, text):
         t = self.cards[key]
         t.config(state="normal")
         t.delete("1.0", "end")
@@ -281,31 +179,8 @@ class App:
         t.config(state="disabled")
 
     # ---------------------------------------------------------------- work
-    def run(self, fn):
-        if self.busy:
-            return
-        self.busy = True
-        self.status.config(text="WORKING...")
-
-        def wrap():
-            try:
-                fn()
-            except Exception as e:
-                print(f"(error: {e})")
-            finally:
-                self.q.put(("idle",))
-        threading.Thread(target=wrap, daemon=True).start()
-
-    def command(self, text, overlay=False):
-        print(f"You: {text}")
-        res = jarvis.handle(text)
-        if res is None:
-            jarvis.say("Goodbye.")
-            self.q.put(("quit",))
-            return
-        if overlay:
-            self.q.put(("ov", "answer", res[0]))
-        jarvis.say(*res)
+    def after(self, ms, fn):
+        self.root.after(ms, fn)
 
     def send(self, text=None):
         text = (text or self.entry.get()).strip()
@@ -314,149 +189,14 @@ class App:
         self.entry.delete(0, "end")
         self.run(lambda: self.command(text))
 
-    def toggle_mic(self):
-        """Hotkey / Speak button: start listening, or cancel if already listening."""
-        if self.recording.is_set():
-            jarvis.CANCEL.set()
-        else:
-            if jarvis.SPEAKING.is_set():
-                jarvis.STOP_SPEAKING.set()  # cut the reply short, then listen
-            self.mic()
-
-    def on_hotkey(self):
-        """Holding a key down repeats it. Without this, a long press starts and then cancels."""
-        now = time.monotonic()
-        held = now - self.last_hotkey < 0.6
-        self.last_hotkey = now
-        if not held:
-            self.toggle_mic()
-
-    def mic(self, max_wait=15):
-        if self.busy:
-            self.listen_pending = True  # poll() starts it as soon as JARVIS is free
-            return
-        self.listen_pending = False
-        jarvis.CANCEL.clear()
-        self.recording.set()
-
-        def job():
-            self.q.put(("listening", True))
-            self.q.put(("ov", "listening", ""))
-            heard, audio, failed = "", None, False
-            try:
-                if jarvis.load_settings().get("activation_sound", True):
-                    try:
-                        jarvis_v3.play_activation_sound()
-                    except Exception:
-                        pass  # no speakers: still listen
-                heard, audio = jarvis.listen(None if self.voice_chat_enabled else max_wait)
-            except Exception as e:
-                failed = True
-                print(f"(microphone problem: {e})")
-                self.q.put(("ov", "msg", "Microphone problem. Check the chat panel."))
-            finally:
-                self.recording.clear()
-                self.q.put(("listening", False))
-            if failed:
-                return
-            if audio is None:
-                stopped = jarvis.CANCEL.is_set()
-                print("(cancelled)" if stopped else "(I didn't hear anything)")
-                self.q.put(("ov", "msg", "Cancelled" if stopped else "I didn't hear anything"))
-                return
-            if heard:
-                jarvis.update_pace(audio, heard)
-                self.q.put(("ov", "thinking", heard))
-                try:
-                    self.command(heard, overlay=True)
-                finally:
-                    if self.voice_chat_enabled:
-                        self.q.put(("voice_chat_next",))
-                return
-            print("(I didn't catch that)")
-            self.q.put(("ov", "msg", "I didn't catch that"))
-            if self.voice_chat_enabled:
-                self.q.put(("voice_chat_next",))
-        self.run(job)
-
-    def bind_hotkey(self, combo):
-        """Global hotkey (works while you're in a game). Needs: pip install keyboard"""
-        try:
-            import keyboard
-        except ImportError:
-            print("(global hotkey needs the 'keyboard' add-on. F2 still works while this window is focused.)")
-            return False
-        if self.hk is not None and combo == self.hotkey:
-            return True
-        try:
-            old, self.hk = self.hk, keyboard.add_hotkey(combo, lambda: self.q.put(("hotkey",)))
-            if old is not None:  # only drop the old key once the new one works
-                try:
-                    keyboard.remove_hotkey(old)
-                except Exception:
-                    pass
-        except Exception as e:
-            print(f"(couldn't set hotkey '{combo}': {e})")
-            return False
-        self.hotkey = combo
-        self.q.put(("mic_label", f"\U0001F3A4 Speak ({combo})"))
-        return True
-
-    def change_hotkey(self):
-        def job():
-            try:
-                import keyboard
-            except ImportError:
-                print("(hotkeys need the 'keyboard' add-on: pip install keyboard)")
-                return
-            print("(press the key combination you want, then let go...)")
-            try:
-                combo = keyboard.read_hotkey(suppress=False)
-            except Exception as e:
-                print(f"(couldn't read your keys: {e})")
-                return
-            if self.bind_hotkey(combo):
-                jarvis.save_setting("hotkey", combo)
-                print(f"(hotkey set to {combo})")
-        threading.Thread(target=job, daemon=True).start()
-
-    def toggle_mute(self):
-        jarvis.speak = (lambda t: None) if self.mute.get() else ORIG_SPEAK
-
     def settings(self):
         d = jarvis.load_settings()
-        v = simpledialog.askstring("Settings", "Steam profile name or ID (for wishlist deals):",
-                                   initialvalue=jarvis.STEAM_PROFILE, parent=self.root)
-        if v is not None:
-            d["steam_profile"] = v.strip()
+        steam = simpledialog.askstring("Settings", "Steam profile name or ID (for wishlist deals):",
+                                       initialvalue=jarvis.STEAM_PROFILE, parent=self.root)
         weather = simpledialog.askstring("Settings", "Weather location (city or suburb, e.g. Penrith, Australia):",
                                          initialvalue=d.get("weather_location", ""), parent=self.root)
-        if weather is not None:
-            d["weather_location"] = weather.strip()
-        jarvis.SETTINGS.write_text(json.dumps(d, indent=2))
-        jarvis.load_settings()
-        print(f"(saved. Wishlist profile: {jarvis.STEAM_PROFILE or 'none'})")
-        self.refresh("wish")
-
-    # ----------------------------------------------------------- JARVIS 4.1
-    def setup_tray(self):
-        try:
-            import pystray
-            from PIL import Image, ImageDraw
-            image = Image.new("RGBA", (64, 64), (7, 11, 20, 255))
-            draw = ImageDraw.Draw(image)
-            draw.ellipse((7, 7, 57, 57), outline=(0, 212, 255, 255), width=4)
-            draw.ellipse((19, 19, 45, 45), outline=(0, 212, 255, 255), width=2)
-            draw.line((22, 33, 29, 25, 35, 39, 43, 29), fill=(0, 212, 255, 255), width=3)
-            menu = pystray.Menu(
-                pystray.MenuItem("Open JARVIS", lambda icon, item: self.root.after(0, self.show_window), default=True),
-                pystray.MenuItem("Listen now", lambda icon, item: self.root.after(0, self.toggle_mic)),
-                pystray.MenuItem("Exit", lambda icon, item: self.root.after(0, self.exit_app)))
-            self.tray_icon = pystray.Icon("JARVIS", image, "JARVIS 4.2.1", menu)
-            self.tray_icon.run_detached()
-        except Exception as e:
-            self.tray_icon = None
-            print(f"(system tray unavailable: {e})")
+        self.save_profile(jarvis.STEAM_PROFILE if steam is None else steam,
+                          d.get("weather_location", "") if weather is None else weather)
 
     def show_window(self):
         self.root.deiconify()
@@ -473,67 +213,26 @@ class App:
         else:
             self.exit_app()
 
-    def exit_app(self):
-        try:
-            if self.wake_listener:
-                self.wake_listener.stop()
-            jarvis_v3.stop_monitor()
-            j4.stop_smart_monitor()
-            j4.stop_remote()
-            if self.tray_icon:
-                self.tray_icon.stop()
-        except Exception:
-            pass
+    def close_window(self):
         self.root.destroy()
 
     def toggle_startup(self):
-        enabled = self.startup_var.get()
-        ok, message = jarvis_v3.set_startup(enabled)
-        if ok:
-            jarvis.save_setting("startup_enabled", enabled)
-        else:
-            self.startup_var.set(not enabled)
-        print(f"({message})")
+        self.startup_var.set(self.set_startup(self.startup_var.get()))
 
     def toggle_voice_chat(self):
-        self.voice_chat_enabled = self.voice_chat_var.get()
-        jarvis.save_setting("voice_chat_enabled", self.voice_chat_enabled)
-        if self.voice_chat_enabled:
-            print("(Voice chat enabled. Jarvis will listen again after each reply.)")
-        else:
-            print("(Voice chat disabled.)")
+        self.set_voice_chat(self.voice_chat_var.get())
 
     def toggle_wake_word(self):
-        self.wake_enabled = self.wake_var.get()
-        jarvis.save_setting("wake_word_enabled", self.wake_enabled)
-        if self.wake_enabled:
-            self.start_wake_word()
-        elif self.wake_listener:
-            self.wake_listener.stop()
-            self.wake_box.config(text="Hey Jarvis", fg=DIM)
-            print("(Wake word disabled.)")
+        self.set_wake(self.wake_var.get())
 
-    def start_wake_word(self):
-        if self.wake_listener:
-            self.wake_listener.stop()
-        self.last_wake_message = ""
-        settings = jarvis.load_settings()
-        self.wake_listener = jarvis_v3.WakeWordListener(
-            on_wake=lambda: self.q.put(("wake",)),
-            on_status=lambda state, message: self.q.put(("wake_status", state, message)),
-            threshold=float(settings.get("wake_sensitivity", 0.55)),
-            microphone=jarvis.MICROPHONE,
-            is_muted=lambda: self.recording.is_set() or jarvis.SPEAKING.is_set())
-        self.wake_listener.start()
+    def toggle_overlay(self):
+        self.set_overlay(self.overlay_on.get())
+        if not self.overlay_enabled:
+            self.overlay.hide()
 
-    def wake_status(self, state, message):
-        if not self.wake_enabled:
-            return
-        color = {"ready": CYAN, "error": "#ff5d5d"}.get(state, GOLD)
-        self.wake_box.config(text="Hey Jarvis" + {"ready": " \u2713", "error": " !"}.get(state, ""), fg=color)
-        if state != "starting" and message != self.last_wake_message:
-            self.last_wake_message = message
-            print(f"({message})")  # the full text, in the chat panel
+    def show_wake(self):
+        color = {"ready": CYAN, "error": "#ff5d5d", "off": DIM}.get(self.wake_state, GOLD)
+        self.wake_box.config(text="Hey Jarvis" + {"ready": " \u2713", "error": " !"}.get(self.wake_state, ""), fg=color)
 
     def voice_settings(self):
         """Microphone, wake-word sensitivity and activation sound."""
@@ -570,19 +269,10 @@ class App:
                        activebackground=PANEL, activeforeground=CYAN, font=font).pack(anchor="w", pady=8)
 
         def save():
-            if self.recording.is_set():
-                print("(finish speaking first, then save the voice settings)")
+            problem = self.save_voice("" if mic.get() == default else mic.get(), level.get(), sound.get())
+            if problem:
+                print(f"({problem})")
                 return
-            name = "" if mic.get() == default else mic.get()
-            changed = name != jarvis.MICROPHONE
-            jarvis.save_setting("wake_sensitivity", round(level.get(), 2))
-            jarvis.save_setting("activation_sound", bool(sound.get()))
-            jarvis.save_setting("microphone", name)
-            if changed:
-                jarvis.reset_mic()
-            if self.wake_enabled:
-                self.start_wake_word()
-            print("(Voice settings saved.)")
             win.destroy()
 
         self.flat(win, "Save", save, bg=SIDE).pack(side="right", pady=(6, 0))
@@ -634,17 +324,7 @@ class App:
 
         def show(*_):
             name, job = picked(), jarvis_ai.DOWNLOAD
-            if not name:
-                text = "Pick a model or type a name from ollama.com/library."
-            elif state["installed"] is None:
-                text = jarvis_ai.SUGGESTED.get(name, "")
-            elif has(name):
-                can = state["facts"].get(jarvis_ai.full_name(name), [])
-                text = "Downloaded. " + ("Can read images." if "vision" in can else "Text only, can't read images.")
-                if name in jarvis_ai.ALWAYS_THINKS:
-                    text += f" Thinks before every answer, so it's slow. {jarvis_ai.ALWAYS_THINKS[name]} answers directly."
-            else:
-                text = f"Not downloaded yet. {jarvis_ai.SUGGESTED.get(name, '')}"
+            text = self.model_note(name, state["installed"], state["facts"])
             detail.config(text=text)
             get.config(state="normal" if name and state["installed"] is not None and not has(name)
                        and not job.running else "disabled")
@@ -660,18 +340,10 @@ class App:
             show()
 
         def save():
-            name = picked()
-            if not name or jarvis_ai.is_cloud(name):
-                status.config(text="Pick a model that runs on this PC.")
+            problem = self.save_ai(picked(), backup.get(), key.get())
+            if problem:
+                status.config(text=problem)
                 return
-            if backup.get() and not (key.get().strip() or jarvis.API_KEY):
-                status.config(text="Add a Groq key to use the backup, or untick it.")
-                return
-            jarvis.save_setting("ollama_model", name)
-            jarvis.save_setting("groq_backup", bool(backup.get()))
-            if key.get().strip():
-                jarvis.save_setting("groq_api_key", key.get().strip())
-            print(f"(AI: {name} on this PC. Groq backup: {'on' if jarvis.GROQ_BACKUP else 'off'}.)")
             win.destroy()
 
         def tick():
@@ -730,176 +402,76 @@ class App:
         tick()
         return win
 
-    def update_metrics(self, snap):
-        self.metrics_snapshot = snap
-        if "system" in self.cards:
-            self.set_card("system", jarvis_v3.dashboard_text())
-        if "game" in self.cards:
-            self.set_card("game", jarvis_v3.game_context(jarvis))
-        game = snap.get("game") or "NO GAME DETECTED"
-        self.status.config(text=("PLAYING: " + game[:22]) if snap.get("game") else "ONLINE")
+    def show_metrics(self, snap):
+        self.show_card("system", jarvis_v3.dashboard_text())
+        self.show_card("game", jarvis_v3.game_context(jarvis))
+        self.show_busy()
 
-    # ---------------------------------------------------------------- game overlay
-    def build_overlay(self):
-        w = self.ov = tk.Toplevel(self.root)
-        w.withdraw()
-        w.overrideredirect(True)
-        w.attributes("-topmost", True)
-        try:
-            w.attributes("-alpha", 0.95)
-        except tk.TclError:
-            pass
-        w.configure(bg=EDGE)
-        box = tk.Frame(w, bg=SIDE)
-        box.pack(padx=1, pady=1)
-        top = tk.Frame(box, bg=SIDE)
-        top.pack(fill="x", padx=12, pady=(10, 4))
-        self.ov_dot = tk.Canvas(top, width=18, height=18, bg=SIDE, highlightthickness=0)
-        self.ov_dot.pack(side="left")
-        self.ov_dot.create_oval(3, 3, 15, 15, outline=CYAN, width=2, tags="dot")
-        self.ov_status = tk.Label(top, text="", bg=SIDE, fg=GOLD, font=("Consolas", 10, "bold"))
-        self.ov_status.pack(side="left", padx=8)
-        self.ov_heard = tk.Label(top, text="", bg=SIDE, fg=DIM, font=("Consolas", 10), anchor="w",
-                                 justify="left", wraplength=360)
-        self.ov_heard.pack(side="left", fill="x")
-        self.ov_answer = tk.Label(box, text="", bg=SIDE, fg=TEXT, font=("Consolas", 10), anchor="w",
-                                  justify="left", wraplength=440)
+    def show_busy(self):
+        game = self.metrics_snapshot.get("game")
+        self.status.config(text="LISTENING..." if self.listening else "THINKING..." if self.thinking else
+                           "WORKING..." if self.busy else "PLAYING: " + game[:22] if game else "ONLINE")
+        self.mic_btn.config(text="\U0001F6D1 Stop listening" if self.listening else f"\U0001F3A4 Speak ({self.hotkey})")
 
-    def save_overlay(self):
-        d = jarvis.load_settings()
-        d["overlay"] = self.overlay_on.get()
-        jarvis.SETTINGS.write_text(json.dumps(d, indent=2))
-        if not self.overlay_on.get():
-            self.ov_hide()
+    show_hotkey = show_busy
 
-    def ov_update(self, state, text):
-        if not self.overlay_on.get():
-            return
-        if self.ov_after:
-            self.root.after_cancel(self.ov_after)
-            self.ov_after = None
-        status = {"listening": ("Listening", GOLD), "thinking": ("Thinking", GOLD),
-                  "answer": ("Jarvis", CYAN), "msg": ("Jarvis", CYAN)}[state]
-        self.ov_status.config(text=status[0], fg=status[1])
-        if state == "listening":
-            self.ov_heard.config(text="")
-            self.ov_answer.config(text="")
-        elif state == "thinking":
-            self.ov_heard.config(text=text)
-        else:
-            self.ov_answer.config(text=short(text))
-        if self.ov_answer.cget("text"):
-            self.ov_answer.pack(fill="x", padx=14, pady=(0, 10))
-        else:
-            self.ov_answer.pack_forget()
-        w = self.ov
-        w.update_idletasks()
-        x = max(0, (w.winfo_screenwidth() - w.winfo_reqwidth()) // 2)
-        w.geometry(f"+{x}+24")
-        if not self.ov_visible:
-            w.deiconify()
-            no_activate(w)
-            self.ov_visible = True
-        w.attributes("-topmost", True)
-        w.lift()
+    def show_alert(self):
+        self.root.bell()
 
-    def ov_hide(self):
-        if self.ov_after:
-            self.root.after_cancel(self.ov_after)
-            self.ov_after = None
-        self.ov.withdraw()
-        self.ov_visible = False
+    def show_overlay(self, state, text):
+        self.overlay.show(state, text)
 
-    def ov_schedule_hide(self):
-        if self.ov_visible and not self.listening:
-            if self.ov_after:
-                self.root.after_cancel(self.ov_after)
-            self.ov_after = self.root.after(4500, self.ov_hide)
+    def fade_overlay(self):
+        self.overlay.fade()
 
     # ---------------------------------------------------------------- UI updates
-    def add_line(self, line):
-        if line.startswith("JARVIS:"):
-            self.block = "jarvis"
-        elif line.startswith("You:"):
-            self.block = "you"
-        if line.startswith("(listening"):
-            self.status.config(text="LISTENING...")
-        elif line.startswith("You:"):
-            self.status.config(text="THINKING...")
-        tag = "dim" if line.startswith("(") else self.block
+    def show_line(self, who, line):
         self.log.config(state="normal")
-        self.log.insert("end", line + "\n", tag)
+        self.log.insert("end", line + "\n", who)
         self.log.see("end")
         self.log.config(state="disabled")
 
     def poll(self):
+        self.drain()
         try:
-            while True:
-                item = self.q.get_nowait()
-                if not isinstance(item, tuple):
-                    self.add_line(item)
-                elif item[0] == "card":
-                    self.set_card(item[1], item[2])
-                elif item[0] == "idle":
-                    self.busy = False
-                    self.status.config(text="ONLINE")
-                    self.ov_schedule_hide()
-                    if self.listen_pending:
-                        self.mic()
-                elif item[0] == "ov":
-                    self.ov_update(item[1], item[2])
-                elif item[0] == "quit":
-                    self.root.after(300, self.root.destroy)
-                elif item[0] == "listening":
-                    self.listening = item[1]
-                    self.mic_btn.config(text="\U0001F6D1 Stop listening" if item[1]
-                                        else f"\U0001F3A4 Speak ({self.hotkey})")
-                elif item[0] == "hotkey":
-                    self.on_hotkey()
-                elif item[0] == "mic_label" and not self.listening:
-                    self.mic_btn.config(text=item[1])
-                elif item[0] == "metrics":
-                    self.update_metrics(item[1])
-                elif item[0] == "wake":
-                    if self.wake_enabled:
-                        self.mic(max_wait=8)
-                elif item[0] == "wake_status":
-                    self.wake_status(item[1], item[2])
-                elif item[0] == "alert":
-                    print(f"(ALERT: {item[1]})")
-                    self.root.bell()
-                    if item[2] and not self.busy:
-                        self.run(lambda message=item[1]: jarvis.say(message))
-                elif item[0] == "voice_chat_next":
-                    if self.voice_chat_enabled:
-                        self.root.after(350, self.mic)
-        except queue.Empty:
-            pass
-        self.root.after(100, self.poll)
+            self.root.after(100, self.poll)
+        except tk.TclError:
+            pass  # the window was closed by what drain() did
 
     def animate(self):
         self.pulse = (self.pulse + 1) % 2
         color = GOLD if (self.busy or self.listening) and self.pulse else CYAN
         self.dot.itemconfig("dot", outline=color)
-        self.ov_dot.itemconfig("dot", outline=color)
-        if hasattr(self, "avatar"):
-            self.avatar.itemconfig("avatar_ring", outline=color)
-            self.avatar.itemconfig("avatar_core", fill="#0aa6cf" if self.busy or self.listening else "#087caa")
-            phase = getattr(self, "avatar_phase", 0.0) + 0.16
-            self.avatar_phase = phase
-            grow = 2 + (math.sin(phase) + 1) * 2
-            self.avatar.coords("avatar_core", 21-grow/2, 21-grow/2, 53+grow/2, 53+grow/2)
-            self.avatar.itemconfig("avatar_arc", start=int((phase * 40) % 360))
+        self.avatar.itemconfig("avatar_ring", outline=color)
+        self.avatar.itemconfig("avatar_core", fill="#0aa6cf" if self.busy or self.listening else "#087caa")
+        phase = getattr(self, "avatar_phase", 0.0) + 0.16
+        self.avatar_phase = phase
+        grow = 2 + (math.sin(phase) + 1) * 2
+        self.avatar.coords("avatar_core", 21-grow/2, 21-grow/2, 53+grow/2, 53+grow/2)
+        self.avatar.itemconfig("avatar_arc", start=int((phase * 40) % 360))
         self.root.after(120, self.animate)
 
 
-if __name__ == "__main__":
+def main():
     if "--voice-check" in sys.argv:
         report = jarvis_v3.voice_check(jarvis.load_settings())
         (jarvis.APP_DATA / "voice_check.txt").write_text(report, encoding="utf-8")
         if sys.stdout:  # the EXE has no console; the report file is always written
             print(report)
         sys.exit(1 if "[FAIL]" in report else 0)
+    note = ""
+    if "--classic" not in sys.argv:
+        import jarvis_hud
+        try:
+            jarvis_hud.run()
+            os._exit(0)  # a voice or download thread must not keep a closed JARVIS alive
+        except jarvis_hud.Unavailable as e:
+            note = f"The new window could not start, so this is the classic one. {e}"
     root = tk.Tk()
-    App(root)
+    App(root, note)
     root.mainloop()
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    main()

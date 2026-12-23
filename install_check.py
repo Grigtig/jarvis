@@ -6,6 +6,7 @@ import sys
 PACKAGES = {"numpy": "numpy", "edge_tts": "edge-tts", "speech_recognition": "SpeechRecognition", "pyaudio": "pyaudio",
             "keyboard": "keyboard", "pygame": "pygame", "psutil": "psutil", "pystray": "pystray", "PIL": "Pillow",
             "sounddevice": "sounddevice", "openwakeword": "openwakeword", "onnxruntime": "onnxruntime",
+            "webview": "pywebview",
             "PyInstaller": "pyinstaller"}
 
 

@@ -86,6 +86,41 @@ MICROPHONE = ""  # saved microphone name; empty = Windows default
 
 
 # ------------------------------------------------------------------ VOICE
+LEVEL = {"voice": None, "mic": None}  # loudness 0..1 right now, for the window; None = not known
+AI_FAILED = threading.Event()  # set when the AI could not answer; the window clears it
+
+
+def _loudness(samples):
+    """0..1 from raw samples between -1 and 1, scaled so normal speech uses most of the range."""
+    import numpy as np
+    return min(1.0, float(np.sqrt(np.mean(np.square(samples)))) * 5) if len(samples) else 0.0
+
+
+def _envelope(path, step=0.04):
+    """Loudness of a sound file, one number per `step` seconds."""
+    import pygame
+    sound = pygame.sndarray.array(pygame.mixer.Sound(path)).astype("float32") / 32768
+    if sound.ndim > 1:
+        sound = sound.mean(axis=1)
+    size = int(pygame.mixer.get_init()[0] * step)
+    return [_loudness(sound[i:i + size]) for i in range(0, len(sound), size)]
+
+
+def _tap_mic(stream):
+    """Note the loudness of each block the microphone delivers. Never changes the audio."""
+    read = stream.read
+
+    def tapped(size):
+        data = read(size)
+        try:
+            import numpy as np
+            LEVEL["mic"] = _loudness(np.frombuffer(data, dtype="<i2").astype("float32") / 32768)
+        except Exception:
+            LEVEL["mic"] = None
+        return data
+    stream.read = tapped
+
+
 def _play_mp3(path):
     try:  # fastest: pygame (installed by the installer when available)
         os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
@@ -93,8 +128,14 @@ def _play_mp3(path):
         if not pygame.mixer.get_init():
             pygame.mixer.init()
         pygame.mixer.music.load(path)
+        try:
+            levels = _envelope(path)
+        except Exception:
+            levels = []  # the picture is optional, the voice is not
         pygame.mixer.music.play()
         while pygame.mixer.music.get_busy():
+            at = max(0, pygame.mixer.music.get_pos()) // 40
+            LEVEL["voice"] = levels[at] if at < len(levels) else None
             if STOP_SPEAKING.is_set():
                 pygame.mixer.music.stop()
                 break
@@ -226,6 +267,7 @@ def speak(text):
     try:
         _speak(text)
     finally:
+        LEVEL["voice"] = None
         SPEAKING.clear()
 
 
@@ -351,6 +393,7 @@ def ask_ai(text):
                                      API_KEY if groq_allowed() else "", AI_MODEL)
     except jarvis_ai.AIError as e:
         HISTORY.pop()
+        AI_FAILED.set()
         msg = j4.local_fallback(text, str(e))
         return msg, msg
     if note:
@@ -788,6 +831,7 @@ def _mic():
         src = sr.Microphone(device_index=_mic_index(sr))
         src.__enter__()  # keep the microphone open so it is ready instantly
         r.adjust_for_ambient_noise(src, 0.4)  # calibrate once, not every time
+        _tap_mic(src.stream)
         _REC.update(r=r, src=src)
     return _REC["r"], _REC["src"]
 

@@ -6,12 +6,12 @@ _icon_path = os.path.join(_spec_dir, 'Jarvis.ico')
 _icon = _icon_path if os.path.isfile(_icon_path) else None
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
-datas = [(os.path.join(_spec_dir, 'models'), 'models')]
+datas = [(os.path.join(_spec_dir, 'models'), 'models'), (os.path.join(_spec_dir, 'ui'), 'ui')]
 binaries = []
 hiddenimports = ['edge_tts', 'speech_recognition', 'keyboard', 'psutil',
-                'pystray', 'sounddevice', 'openwakeword', 'onnxruntime', 'PIL', 'winreg', 'jarvis4_core', 'jarvis_ai', 'pytesseract', 'winotify', 'paho.mqtt.publish', 'obsws_python']
+                'pystray', 'sounddevice', 'openwakeword', 'onnxruntime', 'PIL', 'winreg', 'jarvis4_core', 'jarvis_ai', 'jarvis_engine', 'jarvis_hud', 'jarvis_overlay', 'clr', 'pytesseract', 'winotify', 'paho.mqtt.publish', 'obsws_python']
 for package in ['edge_tts', 'speech_recognition', 'pygame', 'pystray', 'sounddevice',
-                'openwakeword', 'onnxruntime', 'psutil', 'pytesseract', 'winotify', 'paho', 'obsws_python']:
+                'openwakeword', 'onnxruntime', 'psutil', 'webview', 'pythonnet', 'clr_loader', 'pytesseract', 'winotify', 'paho', 'obsws_python']:
     try:
         d, b, h = collect_all(package)
         datas += d; binaries += b; hiddenimports += h

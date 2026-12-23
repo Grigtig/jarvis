@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Install JARVIS 4.2.1
+title Install JARVIS 5.0
 where python >nul 2>nul
 if errorlevel 1 (
   where winget >nul 2>nul
@@ -18,7 +18,7 @@ if errorlevel 1 (
   exit /b 0
 )
 
-echo Installing JARVIS 4.2.1 voice, AI, tray, monitoring, wake-word and integration packages...
+echo Installing JARVIS 5.0 window, voice, AI, tray, monitoring, wake-word and integration packages...
 python install_check.py --python
 if errorlevel 1 goto failed
 python -m pip install --upgrade pip
@@ -31,12 +31,12 @@ if errorlevel 1 goto failed
 
 echo.
 echo Creating a desktop shortcut to the launcher...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\JARVIS 4.2.1 Setup.lnk'); $s.TargetPath='%~dp0Start Jarvis.bat'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0Jarvis.ico'; $s.Save()" >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\JARVIS 5.0 Setup.lnk'); $s.TargetPath='%~dp0Start Jarvis.bat'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%~dp0Jarvis.ico'; $s.Save()" >nul 2>nul
 
 echo.
 echo INSTALL COMPLETE. Next: run Check Voice.bat, then Start Jarvis.bat.
 echo For AI answers, install Ollama for Windows from https://ollama.com/download/windows
-echo then open "AI model" in the JARVIS sidebar and press Download.
+echo then open Settings, AI model in JARVIS and press Download.
 echo Screen OCR also requires the separate Tesseract OCR Windows application.
 pause
 endlocal

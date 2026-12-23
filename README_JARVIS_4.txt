@@ -1,5 +1,26 @@
-J.A.R.V.I.S 4.2.1 - LOCAL AI WITH OLLAMA
-========================================
+J.A.R.V.I.S 5.0 - NEW INTERFACE
+===============================
+
+WHAT CHANGED IN 5.0
+-------------------
+- A completely new window built around a live neural orb. It drifts when idle,
+  ripples with your voice, turns into two rings while a command runs, folds
+  while the AI thinks, moves with JARVIS's voice and glitches on an error.
+- CPU, GPU, memory, temperature and FPS on the left, conversation on the right.
+- The old sidebar buttons are in the menus at the top. Everything else is
+  under Settings: AI model, Voice, Controls and Look (six colours).
+- The in-game overlay has the same look and colour.
+- The orb pauses while a game is running and JARVIS is not in front, so it
+  does not take graphics power from the game.
+- The window uses Microsoft Edge WebView2, which is part of Windows 11 and most
+  Windows 10 PCs. If it is missing, JARVIS opens the old window and says why.
+- To use the old window: "Start Jarvis (old window).bat".
+
+UPDATE FROM 4.x: extract to a new folder and run "Install Jarvis.bat" once,
+because the new window needs one more package. Your settings carry over.
+
+The orb is adapted from Open Ultron by Nitish, Apache License 2.0. The licence
+is in ui\third_party. The fonts are under the SIL Open Font License, in ui\fonts.
 
 WHAT CHANGED IN 4.2.1
 ---------------------
@@ -23,7 +44,7 @@ SET UP THE AI
 -------------
 1. Extract the whole ZIP to a new folder and run "Install Jarvis.bat".
 2. Install Ollama from https://ollama.com/download/windows
-3. Run "Start Jarvis.bat" and click "AI model" in the sidebar.
+3. Run "Start Jarvis.bat" and open Settings, AI model.
 4. Leave qwen3:8b selected, press Download (5.2 GB), then Save.
 5. Ask something. The first answer is slower while the model loads. Ollama
    unloads it after about 5 minutes without questions.
@@ -55,10 +76,10 @@ FIRST RUN OF 4.1
 ----------------
 1. Extract the whole ZIP to a new folder and run "Install Jarvis.bat".
 2. Run "Check Voice.bat". Every line should say [OK].
-3. Run "Start Jarvis.bat". "Hey Jarvis" in the sidebar should turn blue with
-   a tick. A red ! means it failed; the full reason is in the chat panel.
+3. Run "Start Jarvis.bat". the dot beside "Hey Jarvis" should be
+   lit. A red dot means it failed; the full reason is in the conversation.
 4. Say "Hey Jarvis", wait for the two tones, then speak.
-5. If he misses you, lower the trigger level under Voice. If he wakes by
+5. If he misses you, lower the trigger level under Settings, Voice. If he wakes by
    mistake, raise it.
 6. When that works, run "Build Jarvis EXE.bat", then "Check Voice.bat" again.
 
@@ -131,8 +152,8 @@ FEATURE STATUS / HONEST LIMITS
 - Game detection: preserves JARVIS 3.0 process telemetry and adds a starter
   process list in JARVIS 4.0; unknown games may need a mapping added to
   jarvis4_core.py.
-- Animated avatar: lightweight animated holographic orb (2.5D-style Tk UI),
-  not a full 3D character model.
+- Animated orb: drawn live by the graphics card (WebGL2), with a simpler one
+  on PCs that cannot do that.
 - Remote phone control: explicit opt-in, random pairing token, restricted
   command allow-list. It uses HTTP on your LAN, not encrypted HTTPS. Use only
   on a trusted private Wi-Fi network, do not port-forward it, and stop it after
@@ -172,7 +193,7 @@ SECURITY
 The uploaded project's original settings contained API credentials. Those
 credentials have intentionally NOT been copied into this package. Revoke the
 exposed old keys with their providers and create a new Groq key. Enter the new
-key under AI model in JARVIS. Do not put API keys in a shared ZIP or source file.
+key under Settings, AI model. Do not put API keys in a shared ZIP or source file.
 
 JARVIS data is stored in:
   %APPDATA%\JARVIS\memory.sqlite3

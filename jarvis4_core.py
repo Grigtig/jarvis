@@ -157,7 +157,7 @@ def game_coach(question=""):
     prompt = f"Give concise, practical coaching for {game}. User request: {question or 'Give me useful settings and beginner tips.'} Mention uncertainty and ask for missing details rather than guessing."
     if JARVIS and JARVIS.ai_ready():
         return JARVIS.ask_ai(prompt)
-    return (f"I detected {game}. For detailed advice I need a local AI model: open AI model in the sidebar. Or tell me the game and I can use built-in troubleshooting commands.",) * 2
+    return (f"I detected {game}. For detailed advice I need a local AI model: open AI model. Or tell me the game and I can use built-in troubleshooting commands.",) * 2
 
 
 def launch_universal(target):

@@ -8,6 +8,7 @@ import types
 import pytest
 
 import jarvis
+import jarvis_engine
 import jarvis_gui
 import jarvis_v3
 
@@ -61,7 +62,7 @@ def app(monkeypatch):
                            (jarvis, "warm_mic", lambda: None), (jarvis, "update_pace", lambda *a: None),
                            (jarvis_v3, "play_activation_sound", lambda: t.sounds.append(1)),
                            (jarvis_v3, "start_monitor", lambda *a, **k: None),
-                           (jarvis_gui.j4, "start_smart_monitor", lambda *a: None),
+                           (jarvis_engine.j4, "start_smart_monitor", lambda *a: None),
                            (jarvis_gui.App, "refresh_all", lambda self: None),
                            (jarvis_gui.App, "setup_tray", lambda self: None),
                            (jarvis_gui.App, "bind_hotkey", lambda self, c: True)):
@@ -174,7 +175,7 @@ def test_voice_chat_and_wake_word_together(app):
 
 
 def test_wake_error_is_shown_in_full(app, monkeypatch):
-    monkeypatch.setattr("sys.stdout", jarvis_gui.Pipe(app.app.q))  # pytest swaps it after setup
+    monkeypatch.setattr("sys.stdout", jarvis_engine.Pipe(app.app.q))  # pytest swaps it after setup
     msg = "Wake word could not start: " + "x" * 80
     app.listeners[0].status("error", msg)
     assert app.until(lambda: msg in app.app.log.get("1.0", "end"))

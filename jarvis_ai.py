@@ -53,7 +53,7 @@ def _open(path, body=None, timeout=5):
             detail = ""
         name = (body or {}).get("model", "")
         if e.code == 404 and name:
-            raise AIError("no_model", f"The AI model {name} isn't downloaded yet. Open AI model in the sidebar "
+            raise AIError("no_model", f"The AI model {name} isn't downloaded yet. Open AI model "
                                       "and press Download.") from e
         if "memory" in detail.lower():
             raise AIError("memory", f"There isn't enough free memory to run {name}. Close something or pick a "
@@ -88,9 +88,9 @@ def _ollama_app():
 
 def _unreachable():
     if _ollama_app():
-        return "not_running", ("Ollama is installed but isn't running. Open AI model in the sidebar and press "
+        return "not_running", ("Ollama is installed but isn't running. Open AI model and press "
                                "Start Ollama.")
-    return "not_installed", ("Ollama isn't installed on this PC. It's free: open AI model in the sidebar and "
+    return "not_installed", ("Ollama isn't installed on this PC. It's free: open AI model and "
                              "press Get Ollama.")
 
 
@@ -145,7 +145,7 @@ def check_model(model):
     if full_name(model) not in installed_models():
         if DOWNLOAD.running and full_name(DOWNLOAD.model) == full_name(model):
             raise AIError("downloading", f"{model} is still downloading: {DOWNLOAD.text}.")
-        raise AIError("no_model", f"The AI model {model} isn't downloaded yet. Open AI model in the sidebar "
+        raise AIError("no_model", f"The AI model {model} isn't downloaded yet. Open AI model "
                                   "and press Download.")
 
 

@@ -5,6 +5,7 @@ pygame
 psutil
 pystray
 Pillow
+pywebview==6.2.1
 sounddevice
 openwakeword==0.6.0
 onnxruntime
