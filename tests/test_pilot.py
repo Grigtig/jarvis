@@ -129,7 +129,7 @@ def test_risky_surroundings_also_ask(pilot):
 
 def test_picture_suggestions_always_ask_and_recheck(pilot):
     pilot, d = pilot; pilot.set(True)
-    assert "possible Audio" in pilot.handle("click Audio") and not d.actions
+    assert 'possible match for "Audio"' in pilot.handle("click Audio") and not d.actions
     assert "Clicked Audio" in pilot.handle("yes") and d.pictures == 1
     assert d.actions == [("click", "Audio")]
 
@@ -284,12 +284,17 @@ $f.Add_Shown({$f.Activate();$f.BringToFront()});[System.Windows.Forms.Applicatio
         assert abs(pos.x-targets[0].point[0])<=1 and abs(pos.y-targets[0].point[1])<=1
         pilot = p.Pilot(desktop=desktop)
         assert pilot.set(True) and desktop.hooks == []
+        log.unlink()
         token = p.LOCAL_INPUT.set(True)
         try:
             assert pilot.handle('click Play') == 'Clicked Play.'
         finally:
             p.LOCAL_INPUT.reset(token)
         assert pilot.on and desktop.hooks == [] and desktop.thread is None
+        # Windows delivers the click a moment later: let it land, so it can't be mistaken for the next one.
+        end=time.monotonic()+3
+        while not log.exists() and time.monotonic()<end: time.sleep(.02)
+        assert log.read_text()=='clicked'
         # A picture target: only the AI's answer is made up. Screenshot, question, second look and click are real.
         import jarvis_ai, jarvis_vision
         l,t,r,b=window.rect; box=targets[0].rect
@@ -298,7 +303,9 @@ $f.Add_Shown({$f.Activate();$f.BringToFront()});[System.Windows.Forms.Applicatio
         monkeypatch.setattr(jarvis_ai,'chat',lambda *a,**k: json.dumps({'private_screen':False,'found':True,'unique':True,'confidence':.99,'text':'the big button','nearby':'','box':spot}))
         log.unlink(); token = p.LOCAL_INPUT.set(True)
         try:
-            assert 'possible the big button' in pilot.handle('click the big button') and not log.exists()
+            assert 'possible match for "the big button"' in pilot.handle('click the big button')
+            time.sleep(1)
+            assert not log.exists()  # nothing is clicked while he waits for the yes
             assert pilot.handle('yes') == 'Clicked the big button.'
         finally:
             p.LOCAL_INPUT.reset(token)
@@ -518,7 +525,7 @@ def test_pilot_answer_does_not_run_warning_handler(pilot,monkeypatch):
 
 def test_a_picture_target_that_changed_after_the_question_is_not_clicked(pilot):
     pilot, d = pilot; pilot.set(True); d.targets = []
-    assert "possible Audio" in pilot.handle("click Audio")
+    assert 'possible match for "Audio"' in pilot.handle("click Audio")
     d.looks_same = False
     assert "changed" in pilot.handle("yes") and not d.actions
 
