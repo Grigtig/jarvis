@@ -96,7 +96,7 @@ def seconds_until(text):
 
 WHEN = r"(?:in|after|for|at)\s+(.+?)"
 TASK = r"(?:to|about|that)\s+(.+?)"
-STARTS_WITH_TIME = re.compile(r"\d|(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|sixty|half|noon|midday|midnight)\b")
+STARTS_WITH_TIME = re.compile(r"(?:(?:about|around|roughly|approximately)\s+)?(?:\d|(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|sixty|half|noon|midday|midnight)\b)")
 REMINDERS = (  # (pattern, whether the time or the task comes first)
     (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{WHEN}\s+{TASK}$", "when"),
     (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{TASK}\s+{WHEN}$", "task"),

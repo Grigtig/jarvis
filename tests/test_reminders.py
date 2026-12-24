@@ -112,3 +112,9 @@ def test_a_task_ending_in_a_preposition_keeps_it(timers):
 def test_a_duration_inside_the_task_is_not_the_time(timers):
     shown, spoken = jarvis.handle("Remind me to get ready for my 30 minute run at breakfast")
     assert not timers and spoken == "When should I remind you?"
+
+
+@pytest.mark.parametrize("text, seconds", [("Remind me to stretch in about 10 minutes", 600), ("Remind me to stretch at around 11:59 pm", None)])
+def test_about_and_around_a_time(timers, text, seconds):
+    jarvis.handle(text)
+    assert timers and timers[0][1] == "Reminder: stretch" and (seconds is None or timers[0][0] == seconds)
