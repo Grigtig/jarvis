@@ -96,10 +96,9 @@ def seconds_until(text):
 
 WHEN = r"(?:in|after|for|at)\s+(.+?)"
 TASK = r"(?:to|about|that)\s+(.+?)"
-TASK_LAST = TASK.replace("(.+?)", "(.+)")  # a task can say "for" or "in" too: the last one is the time
 REMINDERS = (  # (pattern, whether the time or the task comes first)
     (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{WHEN}\s+{TASK}$", "when"),
-    (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{TASK_LAST}\s+{WHEN}$", "task"),
+    (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{TASK}\s+{WHEN}$", "task"),
     (rf"^{WHEN},?\s+remind me\s+{TASK}$", "when"),
     (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm)|wake me(?: up)?)\s+{WHEN}$", "when"),
 )
@@ -112,7 +111,16 @@ def parse_reminder(c):
         m = re.search(pattern, c)
         if m:
             groups = m.groups() + ("",)
-            return (groups[0], groups[1]) if first == "when" else (groups[1], groups[0])
+            if first == "when":
+                return groups[0], groups[1]
+            # A task can say "for" or "at" too ("get ready for my run at 5 pm"), and a time can be
+            # followed by more words ("in 10 minutes at the office"): use the last split that is a time.
+            said = c[m.start(1):]
+            for split in reversed(list(re.finditer(r"\s(?:in|after|for|at)\s+", said))):
+                when = said[split.end():]
+                if parse_seconds(when) or seconds_until(when):
+                    return when, said[:split.start()]
+            return groups[1], groups[0]
     return None
 
 

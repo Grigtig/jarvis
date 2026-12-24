@@ -94,5 +94,11 @@ def test_the_last_time_in_a_reminder_is_the_time(timers):
     assert timers[0][1] == "Reminder: get ready for my 30 minute run" and "5:00 PM" in spoken
 
 
+
+def test_words_after_the_time_are_kept_out_of_it(timers):
+    shown, spoken = jarvis.handle("Remind me to call Mom in 10 minutes at the office.")
+    assert timers == [(600, "Reminder: call mom")] and "10 minutes" in spoken
+
+
 def test_tomorrow_is_a_day_later():
     assert 86400 < x.seconds_until("11:59 pm tomorrow") <= 2 * 86400
