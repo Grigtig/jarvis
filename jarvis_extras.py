@@ -116,8 +116,8 @@ def parse_reminder(c):
             # A task can say "for" or "at" too ("get ready for my run at 5 pm"), and a time can be
             # followed by more words ("in 10 minutes at the office"): use the last split that is a time.
             said = c[m.start(1):]
-            for split in reversed(list(re.finditer(r"\s(?:in|after|for|at)\s+", said))):
-                when = said[split.end():]
+            for split in reversed(list(re.finditer(r"\s(?:in|after|for|at)(?=\s)", said))):
+                when = said[split.end():].strip()
                 if parse_seconds(when) or seconds_until(when):
                     return when, said[:split.start()]
             return groups[1], groups[0]

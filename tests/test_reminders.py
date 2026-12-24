@@ -102,3 +102,8 @@ def test_words_after_the_time_are_kept_out_of_it(timers):
 
 def test_tomorrow_is_a_day_later():
     assert 86400 < x.seconds_until("11:59 pm tomorrow") <= 2 * 86400
+
+
+def test_a_task_ending_in_a_preposition_keeps_it(timers):
+    shown, spoken = jarvis.handle("Remind me to check in at 5 pm")
+    assert timers[0][1] == "Reminder: check in" and "5:00 PM" in spoken
