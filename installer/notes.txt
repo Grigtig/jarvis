@@ -1,1 +1,3 @@
-- Phone pairing scanner: open the phone page, tap Scan pairing code and take a picture of the PC code. The QR is decoded only on the phone; no photo uploads or AI analysis. Native camera capture, not live preview on local HTTP.
+- Pilot mode works in Chrome-based apps like Steam, Discord and Spotify, understands "turn on pilot mode", and asks before clicking a partly-named target.
+- Reminders are no longer lost while JARVIS is busy: they show straight away and are spoken as soon as JARVIS is free. New forms like "set an alarm for 10 minutes", "wake me up in 20 minutes" and "remind me at 5 pm".
+- Live coaching gives specific actions, like "heal now, your health bar is nearly empty", instead of describing the screen or saying "be cautious".

@@ -38,7 +38,7 @@ class Desktop:
     def front(self): return self.window
     def safe(self, window):
         if self.blocked: raise p.Refuse(self.blocked)
-    def find(self, window, name):
+    def find(self, window, name, fresh=True):
         if self.change:
             fn, self.change = self.change, None
             fn()
@@ -182,7 +182,7 @@ def test_target_change_and_foreground_change_do_not_click(pilot):
     pilot, d = pilot; pilot.set(True)
     original = d.find
     calls = []
-    def find(*args):
+    def find(*args, **kwargs):
         calls.append(1)
         if len(calls) > 1:
             return [p.Target("Play", (-1200, 200, -1100, 250))]
@@ -533,7 +533,7 @@ def test_a_picture_target_that_changed_after_the_question_is_not_clicked(pilot):
 def test_changing_text_elsewhere_does_not_stop_a_click(pilot):
     """A clock or download counter in the same window, and Spotify's song title."""
     pilot, d = pilot; pilot.set(True); seconds = iter(range(100))
-    def find(window, name):
+    def find(window, name, fresh=True):
         n = next(seconds)
         d.window = p.Window(1, 55, f"Song {n}", d.window.rect)
         return [p.Target("Delete", (-1500, 200, -1400, 250), f"0:{n}")]
@@ -567,3 +567,26 @@ def test_looks_compare_the_spot_not_the_exact_pixels():
     assert p.same_look(p.small_look(a, spot), p.small_look(b, spot))
     assert not p.same_look(p.small_look(a, spot), p.small_look(Image.new("RGB", (300, 200), "navy"), spot))
     assert not p.same_look(b"", b"")
+
+
+@pytest.mark.parametrize("text", ["turn on pilot mode", "Hey Jarvis, enable pilot mode", "start pilot", "pilot on"])
+def test_natural_ways_to_turn_pilot_on_and_off(pilot, text):
+    pilot, d = pilot
+    assert "Pilot mode on" in pilot.handle(text) and pilot.on
+    assert pilot.handle("turn off pilot mode") == "Pilot mode off." and not pilot.on
+
+
+@pytest.mark.parametrize("text", ["click the Play button", "click on Play", "click the play tab"])
+def test_spoken_filler_words_around_a_target(pilot, text):
+    pilot, d = pilot; pilot.set(True)
+    assert pilot.handle(text) == "Clicked Play." and d.actions == [("click", "Play")]
+
+
+def test_partial_name_asks_first(pilot):
+    pilot, d = pilot; pilot.set(True)
+    d.targets.append(p.Target("LIBRARY 3 new", (-1500, 300, -1400, 350)))
+    d.find_partial = lambda window, name: [p.Target("LIBRARY 3 new", (-1500, 300, -1400, 350), exact=False)] if name == "library" else []
+    answer = pilot.handle("click library")
+    assert "LIBRARY 3 new" in answer and not d.actions
+    assert "Clicked LIBRARY 3 new" in jarvis.answer_question("yes")
+    assert d.actions == [("click", "LIBRARY 3 new")]

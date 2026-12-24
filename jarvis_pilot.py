@@ -27,6 +27,9 @@ RISK = re.compile(r"\b(buy|purchase|pay|payment|checkout|order|subscribe|delete|
 PRIVATE = re.compile(r"\b(password|passcode|pin code|sign in|log in|login|bank(?:ing)?|payment|credit card|debit card|card number|account number|security|windows defender|user account control|credential|authentication|verification code|wallet|checkout|paypal|transfer money)\b", re.I)
 
 # Avoid treating the Settings sidebar label “Privacy & security” as a private form.
+ON = re.compile(r"(?:(?:turn|switch) )?pilot(?: mode)? on|(?:turn|switch) on (?:the )?pilot(?: mode)?|(?:enable|start|activate|use) (?:the )?pilot(?: mode)?")
+OFF = re.compile(r"stop|(?:(?:turn|switch) )?pilot(?: mode)? off|(?:turn|switch) off (?:the )?pilot(?: mode)?|(?:disable|stop|end|exit|cancel) (?:the )?pilot(?: mode)?")
+FILLER = re.compile(r"^(?:on |at )?(?:the |a |my )?(.+?)(?: (?:button|tab|link|icon|option|item|box|checkbox|toggle|switch))?$", re.I)
 PRIVATE_CONTENT = re.compile(r"\b(password|passcode|pin code|bank(?:ing)?|payment|credit card|debit card|card number|account number|credential|verification code|wallet|checkout|paypal|transfer money)\b", re.I)
 
 
@@ -50,6 +53,7 @@ class Target:
     context: str = ""
     picture: bool = False
     look: bytes = field(default=b"", compare=False, repr=False)  # how a picture target looked when found
+    exact: bool = field(default=True, compare=False)  # False when the name only contains what was asked for
 
     @property
     def point(self):
@@ -59,6 +63,21 @@ class Target:
 
 def plain(text):
     return re.sub(r"\s+", " ", text.casefold()).strip(" .!?,")
+
+
+def command(text):
+    """What was said, without "Hey Jarvis" in front."""
+    return plain(re.sub(r"^(?:(?:hey |ok )?jarvis[,.!]?\s+)", "", text.strip(), flags=re.I))
+
+
+def is_off(text):
+    return bool(OFF.fullmatch(command(text)))
+
+
+def names(name):
+    """The name as said, then without words people add, like "the" or "button": "click the Library tab"."""
+    short = FILLER.fullmatch(plain(name))[1]
+    return [name] + ([short] if short != plain(name) else [])
 
 
 def steps(text):
@@ -240,14 +259,13 @@ class Pilot:
     def handle(self, text):
         if not LOCAL_INPUT.get():
             return None
-        c = re.sub(r"^(?:(?:hey |ok )?jarvis[, ]+)", "", text.strip(), flags=re.I)
-        c = plain(c)
-        if c in ("stop", "pilot mode off", "stop pilot", "pilot off"):
+        c = command(text)
+        if OFF.fullmatch(c):
             if not self.on and c == "stop":
                 return None
             self.stop()
             return "Pilot mode off."
-        if c in ("pilot mode on", "pilot on"):
+        if ON.fullmatch(c):
             if self.on:
                 return "Pilot mode is already on."
             return ("Pilot mode on. " + (self.speech_note or "Moving your mouse stops an action. Escape or saying stop turns pilot mode off.")).strip() if self.set(True) else self.last_error or "Pilot mode needs Windows and access to your mouse."
@@ -305,7 +323,9 @@ class Pilot:
             self.desktop.release()
             self.changed()
 
-    def _check(self, window, generation, deadline):
+    def _check(self, window, generation, deadline, deep=True):
+        """deep=False is for the many checks while the pointer moves: the full safety check has just run,
+        and reading a whole window again there would stall the pointer for seconds."""
         if self.cancel.is_set() or not self.on or generation != self.generation:
             raise Refuse("Stopped.")
         if self.clock() > deadline:
@@ -313,16 +333,27 @@ class Pilot:
         front = self.desktop.front()
         if front != window:
             raise Refuse("The front window changed. Please ask again.")
+        if not deep:
+            if PRIVATE.search(front.title):
+                raise Refuse("Please handle private or security screens yourself.")
+            return
         self.desktop.safe(front)
         if self.cancel.is_set() or generation != self.generation:
             raise Refuse("Stopped.")
 
     def _find(self, window, name, generation, deadline):
-        targets = self.desktop.find(window, name)
-        if len(targets) > 1:
-            raise Refuse(f"More than one {name} is visible. Please click the one you mean.")
-        if targets:
-            return targets[0]
+        for n, wanted in enumerate(names(name)):
+            targets = self.desktop.find(window, wanted, fresh=not n)  # one fresh read for every way of saying it
+            if len(targets) > 1:
+                raise Refuse(f"More than one {name} is visible. Please click the one you mean.")
+            if targets:
+                return targets[0]
+        if hasattr(self.desktop, "find_partial"):
+            targets = self.desktop.find_partial(window, names(name)[-1])
+            if len(targets) > 1:
+                raise Refuse(f"More than one {name} is visible. Please say its full name.")
+            if targets:
+                return targets[0]
         # A slow model never holds the stop path or accepts another queued job.
         # The abandoned local request may finish in the background, but cannot act.
         if not self.picture_lock.acquire(blocking=False):
@@ -358,9 +389,9 @@ class Pilot:
             if self.desktop.still(window, target):
                 return target
         else:
-            for again in self.desktop.find(window, name):
+            for again in self.desktop.find(window, target.name):
                 if plain(again.name) == plain(target.name) and same_place(again.rect, target.rect):
-                    return again
+                    return replace(again, exact=target.exact)
         raise Refuse("That target changed. Please ask again.")
 
     def _run(self, plan, generation, deadline, approved=None):
@@ -372,7 +403,7 @@ class Pilot:
                 self._check(window, generation, deadline)
                 if action == "scroll":
                     self.moving = True; self.changed()
-                    self.desktop.scroll(name, lambda: self._check(window, generation, deadline))
+                    self.desktop.scroll(name, lambda: self._check(window, generation, deadline, deep=False))
                     done.append("Scrolled down." if name < 0 else "Scrolled up.")
                 else:
                     agreed = approved is not None and index == 0
@@ -382,11 +413,13 @@ class Pilot:
                     self._check(window, generation, deadline)
                     if PRIVATE.search(target.name) or PRIVATE_CONTENT.search(target.context):
                         raise Refuse("Please handle private or security screens yourself.")
-                    if action != "move" and (target.picture or not target.name or re.search(r"\b(close|exit|quit)\b", target.name, re.I) or RISK.search(target.name) or GENERIC.fullmatch(target.name.strip())):
+                    if action != "move" and (target.picture or not target.exact or not target.name or re.search(r"\b(close|exit|quit)\b", target.name, re.I) or RISK.search(target.name) or GENERIC.fullmatch(target.name.strip())):
                         if not agreed:
                             description = target.name or name
                             x, y = target.point
                             question = f"{action.replace('-', ' ').capitalize()} {description}?"
+                            if not target.exact:
+                                question = f'The closest match is "{description}". {question}'
                             if target.picture:
                                 question = f'I found a possible match for "{description}" near screen position {x}, {y}. {question}'
                             remaining = plan[index:]
@@ -411,7 +444,7 @@ class Pilot:
                         raise Refuse("Please handle private or security screens yourself.")
                     self._check(window, generation, deadline)
                     self.moving = True; self.changed()
-                    self.desktop.act(window, target, action, lambda: self._check(window, generation, deadline))
+                    self.desktop.act(window, target, action, lambda: self._check(window, generation, deadline, deep=False))
                     done.append(("Moved to " if action == "move" else "Double-clicked " if action == "double-click" else "Right-clicked " if action == "right-click" else "Clicked ") + (target.name or name) + ".")
                 self.last_use = self.clock()
                 if hasattr(self.desktop, "safety_cache"):
@@ -434,6 +467,9 @@ _UIA = r'''
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+# Physical pixels, like GetWindowRect in JARVIS. Without this Windows scales them at 125% or 150%.
+Add-Type -Namespace JarvisPilot -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr c);'
+[void][JarvisPilot.Dpi]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $root=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]HWND)
 $all=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
 $items=@(); $context=@(); $secret=$false
@@ -501,9 +537,13 @@ class WindowsDesktop:
             ("PostThreadMessageW",w.BOOL,[w.DWORD,w.UINT,w.WPARAM,w.LPARAM]),
             ("OpenInputDesktop",P,[w.DWORD,w.BOOL,w.DWORD]),
             ("GetUserObjectInformationW",w.BOOL,[P,ctypes.c_int,P,w.DWORD,ctypes.POINTER(w.DWORD)]),
-            ("CloseDesktop",w.BOOL,[P])):
+            ("CloseDesktop",w.BOOL,[P]),
+            ("GetClassNameW",ctypes.c_int,[P,w.LPWSTR,ctypes.c_int]),
+            ("EnumChildWindows",w.BOOL,[P,P,w.LPARAM]),
+            ("SendMessageTimeoutW",w.LPARAM,[P,w.UINT,w.WPARAM,w.LPARAM,w.UINT,w.UINT,ctypes.POINTER(ctypes.c_size_t)])):
             f=getattr(self.u,name); f.restype=result; f.argtypes=args
         self.k.GetModuleHandleW.restype=P
+        self._ENUM=ctypes.WINFUNCTYPE(w.BOOL,P,w.LPARAM)
         self.k.GetCurrentThreadId.restype=w.DWORD
         self.thread = None
         self.thread_id = None
@@ -546,9 +586,29 @@ class WindowsDesktop:
         finally:
             self.u.SetThreadDpiAwarenessContext(old)
 
+    def _wake_web_content(self, window):
+        """Steam, Epic, Discord, Spotify and other Chromium/Electron/WebView2 apps only list their buttons
+        for UI Automation after being asked for accessibility once (WM_GETOBJECT)."""
+        found = []
+        def each(hwnd, _):
+            name = ctypes.create_unicode_buffer(64)
+            if self.u.GetClassNameW(hwnd, name, 64) and name.value.startswith("Chrome_RenderWidgetHostHWND"):
+                found.append(hwnd)
+            return True
+        self.u.EnumChildWindows(window.hwnd, self._ENUM(each), 0)
+        result = ctypes.c_size_t()
+        for hwnd in found:
+            # OBJID_CLIENT, abort if hung, 200 ms at most
+            self.u.SendMessageTimeoutW(hwnd, 0x3D, 0, -4, 2, 200, ctypes.byref(result))
+        return bool(found)
+
     def _read(self, window):
         if self.cache and self.cache[0] == window and time.monotonic()-self.cache[1] < .15:
             return self.cache[2]
+        try:
+            self._wake_web_content(window)
+        except (OSError, ctypes.ArgumentError):
+            pass  # an ordinary window, read as before
         code=_UIA.replace("HWND",str(window.hwnd))
         encoded=base64.b64encode(code.encode("utf-16-le")).decode()
         p=subprocess.Popen(["powershell.exe","-NoProfile","-NonInteractive","-EncodedCommand",encoded],stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=0x08000000)
@@ -594,8 +654,9 @@ class WindowsDesktop:
             raise Refuse("Please handle private or security screens yourself.")
         self.safety_cache=(window,time.monotonic())
 
-    def find(self, window, name):
-        self.cache=None
+    def find(self, window, name, fresh=True):
+        if fresh:
+            self.cache=None
         data=self._read(window)
         self.safety_cache=None
         if data.get("secret") or PRIVATE_CONTENT.search(data.get("context", "")):
@@ -606,6 +667,23 @@ class WindowsDesktop:
             rect=tuple(item["rect"])
             if plain(item["name"])==plain(name) and l<=rect[0]<rect[2]<=r and t<=rect[1]<rect[3]<=b:
                 target=Target(item["name"],rect,data.get("context", ""))
+                if target not in found:
+                    found.append(target)
+        return found
+
+    def find_partial(self, window, name):
+        """Controls whose name contains the words asked for, e.g. "Library" for "LIBRARY 3 new".
+        Such a match always asks first."""
+        data=self._read(window)
+        if data.get("secret") or PRIVATE_CONTENT.search(data.get("context", "")):
+            raise Refuse("Please handle private or security screens yourself.")
+        wanted=re.compile(r"\b"+re.escape(plain(name))+r"\b")
+        found=[]
+        l,t,r,b=window.rect
+        for item in data.get("items",[]):
+            rect=tuple(item["rect"])
+            if len(item["name"])<=60 and wanted.search(plain(item["name"])) and plain(item["name"])!=plain(window.title) and l<=rect[0]<rect[2]<=r and t<=rect[1]<rect[3]<=b:
+                target=Target(item["name"],rect,data.get("context", ""),exact=False)
                 if target not in found:
                     found.append(target)
         return found

@@ -314,3 +314,24 @@ def test_frame_reader_follows_the_main_picture():
 def test_fps_tool_is_included():
     exe = jarvis_v3._presentmon_exe()
     assert exe and exe.replace("\\", "/").endswith("tools/PresentMon.exe") and open(exe, "rb").read(2) == b"MZ"
+
+
+@pytest.mark.parametrize("advice, spoken", [
+    ("Be cautious.", False), ("Stay alert and watch your surroundings.", False),
+    ("I see a forest with some trees.", False), ("The screen shows a shop menu.", False),
+    ("Keep going.", False), ("", False),
+    ("Heal now, your health bar is nearly empty.", True), ("Reload before you go through that door.", True)])
+def test_live_coach_only_speaks_specific_actions(monkeypatch, advice, spoken):
+    """The live coach described the screen and said "be cautious" instead of coaching."""
+    answer = {"seen": "A forest.", "moment": "action", "advice": advice, "worth_saying": True}
+    monkeypatch.setattr(vision, "model", lambda: "qwen3-vl:4b-instruct")
+    monkeypatch.setattr(jarvis_v3, "latest", lambda: {"game": "Test Game"})
+    monkeypatch.setattr(jarvis_ai, "chat", lambda *args, **kwargs: json.dumps(answer))
+    monkeypatch.setattr(vision, "ON_LOOK", lambda found: None)
+    found = vision.look(live=True, image=Image.new("RGB", (64, 36)))
+    assert found["worth_saying"] is spoken
+
+
+def test_live_coach_is_told_to_give_an_action_not_a_description():
+    task = vision._task("", live=True)
+    assert "starting with a verb" in task and "be cautious" in task and "empty advice and false" in task
