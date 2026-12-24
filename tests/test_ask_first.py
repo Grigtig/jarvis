@@ -111,7 +111,7 @@ def engine(monkeypatch):
     e.mic = lambda max_wait=15: e.mics.append(max_wait)
     e.after = lambda ms, fn: e.later.append(fn)
     e.show_busy = e.fade_overlay = lambda: None
-    e.waiting_report = None
+    e.waiting_report, e.waiting_alerts = None, []
     return e
 
 

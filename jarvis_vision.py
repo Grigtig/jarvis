@@ -221,10 +221,26 @@ def _task(question, live):
             "\"moment\": action (a fight, chase or immediate danger), quiet (playing calmly), menu (a menu, map, "
             "inventory, lobby or shop), loading, or not a game. ")
     if live:
-        return text + ("\"advice\": the single most useful thing to do next, one short sentence under 20 words. "
-                       "\"worth_saying\": true only if a good player would want to be interrupted with that advice right "
-                       "now, such as low health, danger, a missed objective or a clear mistake. Otherwise false.")
+        return text + ("\"advice\": one specific action for the player, under 20 words, starting with a verb and "
+                       "naming the visible thing it is about, like \"Heal now, your health bar is nearly empty\" or "
+                       "\"Reload before you go through that door\". Never describe the screen in the advice, and never "
+                       "give vague advice like be cautious, stay alert, watch out, keep going or good luck. "
+                       "\"worth_saying\": true only if a good player would want to be interrupted with that specific "
+                       "action right now, such as low health, a visible threat, a missed objective or a clear mistake. "
+                       "If you have no specific action, give an empty advice and false.")
     return text + f"\"advice\": your answer to the user, one to three short sentences. The user asked: {question!r}"
+
+
+VAGUE = re.compile(r"\b(?:be|stay|remain|keep) (?:cautious|careful|alert|aware|vigilant|focused|safe|sharp|ready)\b|"
+                   r"\bwatch (?:out|your (?:back|surroundings))\b|\b(?:keep|carry) (?:going|it up|playing|exploring)\b|"
+                   r"\bgood luck\b|\bproceed with caution\b|\bkeep an eye out\b|\bstay on your toes\b|\bnothing to (?:say|add)\b|"
+                   r"^(?:i (?:can )?see|the (?:screen|image|screenshot|game) (?:shows|is)|this (?:is|looks)|it looks|there (?:is|are)|you are (?:in|on|at|looking))\b",
+                   re.I)
+
+
+def specific(advice):
+    """Live advice worth interrupting a game for: an action, not a description or a "be careful"."""
+    return bool(advice) and not VAGUE.search(advice.strip())
 
 
 def look(question="What should I do?", live=False, image=None, context=""):
@@ -243,6 +259,8 @@ def look(question="What should I do?", live=False, image=None, context=""):
             result = {"seen": str(found["seen"]).strip(), "advice": str(found["advice"]).strip(),
                       "moment": found["moment"] if found.get("moment") in MOMENTS else "quiet",
                       "worth_saying": bool(found.get("worth_saying", True))}
+            if live and not specific(result["advice"]):
+                result["worth_saying"] = False
         except (ValueError, KeyError, TypeError):
             raise jarvis_ai.AIError("empty", f"{name} gave an answer I couldn't use. Please ask again.")
         result.update(image=picture, game=snap.get("game"), at=time.time(), seconds=round(time.monotonic() - started, 1),

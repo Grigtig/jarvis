@@ -83,6 +83,7 @@ class Engine:
         self.metrics_snapshot = {}
         self.look_key, self.last_look = None, 0.0
         self.waiting_report = None          # a session report that came while he was busy
+        self.waiting_alerts = []            # reminders and alerts that came while he was busy
         sys.stdout = sys.stderr = Pipe(self.q)
         settings = jarvis.load_settings()
         self.hotkey = jarvis.HOTKEY
@@ -235,7 +236,7 @@ class Engine:
     def ask(self, text, run=None):
         """Something typed. Returns False when JARVIS is busy, so the sender can keep it."""
         text = text.strip()
-        if run is None and text.lower().strip(" .!?") in ("stop", "pilot mode off", "pilot off", "stop pilot") and getattr(self, "pilot", None) and self.pilot.on:
+        if run is None and getattr(self, "pilot", None) and self.pilot.on and jarvis_pilot.is_off(text):
             self.pilot.stop()
             jarvis.STOP_SPEAKING.set()
             return True
@@ -700,6 +701,9 @@ class Engine:
                 pass
             elif self.listen_pending:
                 self.mic()
+            elif self.waiting_alerts:
+                text = self.waiting_alerts.pop(0)
+                self.run(lambda: jarvis.say(text))
             elif self.waiting_report:
                 report, self.waiting_report = self.waiting_report, None
                 self.give_report(report)
@@ -745,8 +749,13 @@ class Engine:
         elif kind == "alert":
             print(f"(ALERT: {args[0]})")
             self.show_alert()
-            if args[1] and not self.busy:
-                self.run(lambda: jarvis.say(args[0]))
+            if self.overlay_enabled:
+                self.show_overlay("answer", args[0])  # seen in a game, where the window is hidden
+            if args[1]:
+                if self.busy:  # never dropped: said as soon as he is free
+                    self.waiting_alerts.append(args[0])
+                else:
+                    self.run(lambda: jarvis.say(args[0]))
         elif kind == "voice_chat_next":
             if self.voice_chat_enabled:
                 self.after(350, self.mic)

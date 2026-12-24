@@ -72,6 +72,47 @@ def parse_seconds(text):
     return int(total)
 
 
+def seconds_until(text):
+    """Seconds until a clock time like "5 pm", "5:30pm", "17:30" or "noon" (tomorrow if already past). 0 if none."""
+    t = text.lower().replace(".", "")
+    t = re.sub(r"\bnoon\b|\bmidday\b", "12:00", t)
+    t = re.sub(r"\bmidnight\b", "0:00", t)
+    m = (re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", t) or re.search(r"\b(\d{1,2}):(\d{2})\b()", t))
+    if not m:
+        return 0
+    hour, minute, half = int(m.group(1)), int(m.group(2) or 0), m.group(3)
+    if half:
+        if not 1 <= hour <= 12:
+            return 0
+        hour = hour % 12 + (12 if half == "pm" else 0)
+    if hour > 23 or minute > 59:
+        return 0
+    now = time.localtime()
+    wait = (hour * 3600 + minute * 60) - (now.tm_hour * 3600 + now.tm_min * 60 + now.tm_sec)
+    return wait if wait > 0 else wait + 86400
+
+
+WHEN = r"(?:in|after|for|at)\s+(.+?)"
+TASK = r"(?:to|about|that)\s+(.+?)"
+REMINDERS = (  # (pattern, whether the time or the task comes first)
+    (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{WHEN}\s+{TASK}$", "when"),
+    (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{TASK}\s+{WHEN}$", "task"),
+    (rf"^{WHEN},?\s+remind me\s+{TASK}$", "when"),
+    (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm)|wake me(?: up)?)\s+{WHEN}$", "when"),
+)
+
+
+def parse_reminder(c):
+    """("in 5 minutes", "stretch") from a reminder request, or None. The task may be empty."""
+    c = c.strip().rstrip(".!?")
+    for pattern, first in REMINDERS:
+        m = re.search(pattern, c)
+        if m:
+            groups = m.groups() + ("",)
+            return (groups[0], groups[1]) if first == "when" else (groups[1], groups[0])
+    return None
+
+
 def _fmt(sec):
     h, rem = divmod(sec, 3600)
     m, s = divmod(rem, 60)
@@ -132,23 +173,27 @@ def handle_controls(c, orig):
         n = len(TIMERS)
         TIMERS.clear()
         return _same(f"Cancelled {n} timer{'s' if n != 1 else ''}.")
-    m = (re.search(r"remind me (?:in|after) (.+?) (?:to|about) (.+)$", c))
-    task = None
-    if m:
-        dur, task = m.group(1), m.group(2)
-    else:
-        m = re.search(r"remind me (?:to|about) (.+?) (?:in|after) (.+)$", c)
-        if m:
-            task, dur = m.group(1), m.group(2)
-        elif re.search(r"\btimer\b", c):
-            dur = c
-    if m or re.search(r"\btimer\b", c):
-        seconds = parse_seconds(dur)
+    reminder, task = parse_reminder(c), None
+    if reminder:
+        dur, task = reminder
+        task = re.sub(r"^(?:to|i need to|i have to|that i need to)\s+", "", task).strip()
+    elif re.search(r"\btimer\b", c):
+        dur = c
+    if reminder or re.search(r"\btimer\b", c):
+        seconds = parse_seconds(dur) or seconds_until(dur)
         if seconds <= 0:
-            return _same("How long should I set it for?")
-        label = f"Reminder: {task}" if task else "Your timer is done."
+            return _same("How long should I set it for?" if not reminder else "When should I remind you?")
+        if reminder:
+            label = f"Reminder: {task}" if task else "Reminder, sir. Your time is up."
+        else:
+            label = "Your timer is done."
         start_timer(seconds, label)
-        return _same(f"Timer set for {_fmt(seconds)}." if not task else f"I'll remind you in {_fmt(seconds)}.")
+        if not reminder:
+            return _same(f"Timer set for {_fmt(seconds)}.")
+        when = (f"in {_fmt(seconds)}" if parse_seconds(dur)
+                else "at " + time.strftime("%I:%M %p", time.localtime(time.time() + seconds)).lstrip("0"))
+        about = "about" if re.search(r"\babout " + re.escape(task) + "$", c.strip().rstrip(".!?")) else "to"
+        return _same(f"I'll remind you {when}" + (f" {about} {task}." if task else "."))
     if re.search(r"what('s| is) the time|what time is it|^time$|^the time$", c):
         return _same("It's " + time.strftime("%I:%M %p").lstrip("0") + ".")
     if re.search(r"what('s| is) (the |today'?s )?date|what day is it", c):
