@@ -107,3 +107,8 @@ def test_tomorrow_is_a_day_later():
 def test_a_task_ending_in_a_preposition_keeps_it(timers):
     shown, spoken = jarvis.handle("Remind me to check in at 5 pm")
     assert timers[0][1] == "Reminder: check in" and "5:00 PM" in spoken
+
+
+def test_a_duration_inside_the_task_is_not_the_time(timers):
+    shown, spoken = jarvis.handle("Remind me to get ready for my 30 minute run at breakfast")
+    assert not timers and spoken == "When should I remind you?"

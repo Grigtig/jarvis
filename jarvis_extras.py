@@ -96,6 +96,7 @@ def seconds_until(text):
 
 WHEN = r"(?:in|after|for|at)\s+(.+?)"
 TASK = r"(?:to|about|that)\s+(.+?)"
+STARTS_WITH_TIME = re.compile(r"\d|(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|sixty|half|noon|midday|midnight)\b")
 REMINDERS = (  # (pattern, whether the time or the task comes first)
     (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{WHEN}\s+{TASK}$", "when"),
     (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{TASK}\s+{WHEN}$", "task"),
@@ -118,9 +119,9 @@ def parse_reminder(c):
             said = c[m.start(1):]
             for split in reversed(list(re.finditer(r"\s(?:in|after|for|at)(?=\s)", said))):
                 when = said[split.end():].strip()
-                if parse_seconds(when) or seconds_until(when):
+                if STARTS_WITH_TIME.match(when) and (parse_seconds(when) or seconds_until(when)):
                     return when, said[:split.start()]
-            return groups[1], groups[0]
+            return "", said  # no time that can be set: ask for one
     return None
 
 
