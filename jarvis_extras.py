@@ -96,7 +96,10 @@ def seconds_until(text):
 
 WHEN = r"(?:in|after|for|at)\s+(.+?)"
 TASK = r"(?:to|about|that)\s+(.+?)"
-STARTS_WITH_TIME = re.compile(r"(?:(?:about|around|roughly|approximately)\s+)?(?:\d|(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|sixty|half|noon|midday|midnight)\b)")
+STARTS_WITH_TIME = re.compile(  # a duration or clock time, not just any number ("a dozen guests")
+    r"(?:(?:about|around|roughly|approximately)\s+)?(?:"
+    r"(?:\d+(?:\.\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty[ -]five|sixty)\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b|half (?:an )?hour\b|"
+    r"\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}:\d{2}\b|noon\b|midday\b|midnight\b)")
 REMINDERS = (  # (pattern, whether the time or the task comes first)
     (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{WHEN}\s+{TASK}$", "when"),
     (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{TASK}\s+{WHEN}$", "task"),

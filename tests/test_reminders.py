@@ -118,3 +118,8 @@ def test_a_duration_inside_the_task_is_not_the_time(timers):
 def test_about_and_around_a_time(timers, text, seconds):
     jarvis.handle(text)
     assert timers and timers[0][1] == "Reminder: stretch" and (seconds is None or timers[0][0] == seconds)
+
+
+def test_a_number_that_is_not_a_time_is_not_the_time(timers):
+    shown, spoken = jarvis.handle("Remind me to cook for about a dozen guests staying 2 hours")
+    assert not timers and spoken == "When should I remind you?"
