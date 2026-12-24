@@ -87,3 +87,7 @@ def test_a_reminder_is_said_at_once_when_free(engine):
     engine.busy = False
     engine.dispatch(("alert", "Reminder: stretch", True))
     assert engine.said == ["Reminder: stretch"]
+
+
+def test_tomorrow_is_a_day_later():
+    assert 86400 < x.seconds_until("11:59 pm tomorrow") <= 2 * 86400

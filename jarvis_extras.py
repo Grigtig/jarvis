@@ -89,6 +89,8 @@ def seconds_until(text):
         return 0
     now = time.localtime()
     wait = (hour * 3600 + minute * 60) - (now.tm_hour * 3600 + now.tm_min * 60 + now.tm_sec)
+    if re.search(r"\btomorrow\b", t):
+        return wait + 86400
     return wait if wait > 0 else wait + 86400
 
 
