@@ -96,9 +96,10 @@ def seconds_until(text):
 
 WHEN = r"(?:in|after|for|at)\s+(.+?)"
 TASK = r"(?:to|about|that)\s+(.+?)"
+TASK_LAST = TASK.replace("(.+?)", "(.+)")  # a task can say "for" or "in" too: the last one is the time
 REMINDERS = (  # (pattern, whether the time or the task comes first)
     (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{WHEN}\s+{TASK}$", "when"),
-    (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{TASK}\s+{WHEN}$", "task"),
+    (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm))\s+{TASK_LAST}\s+{WHEN}$", "task"),
     (rf"^{WHEN},?\s+remind me\s+{TASK}$", "when"),
     (rf"\b(?:remind me|set (?:a |an )?(?:reminder|alarm)|wake me(?: up)?)\s+{WHEN}$", "when"),
 )
